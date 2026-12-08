@@ -3625,7 +3625,7 @@ function matChantierHtml(rows,erreur,editable){
       ${kpi('Fournisseurs',String(parFrs.filter(f=>f.nom!=='Non renseigné').length),'',total?Math.round(paye/total*100)+' % payé':'')}
     </div>
     ${parFrs.length>1||(editable&&parFrs.length)?`<div class="overflow-x-auto mb-3"><table><thead><tr><th>Fournisseur</th><th class="text-right">Lignes</th><th class="text-right">Montant</th><th class="text-right">Payé</th><th class="text-right">Reste</th>${editable?'<th></th>':''}</tr></thead><tbody>
-      ${parFrs.map(f=>`<tr><td>${escapeHtml(f.nom)}</td><td class="text-right">${f.n}</td><td class="text-right font-semibold">${money(f.total)}</td><td class="text-right">${money(f.paye)}</td><td class="text-right ${f.total-f.paye>0?'text-red-600':''}">${money(f.total-f.paye)}</td>${editable?`<td>${f.nom!=='Non renseigné'&&f.total-f.paye>0?`<button type="button" class="btn btn-outline text-xs" onclick="matReglerModal('${editable}',decodeURIComponent('${encodeURIComponent(f.nom)}'))">💵 Régler à la caisse</button>`:''}</td>`:''}</tr>`).join('')}
+      ${parFrs.map(f=>`<tr><td>${escapeHtml(f.nom)}</td><td class="text-right">${f.n}</td><td class="text-right font-semibold">${money(f.total)}</td><td class="text-right">${money(f.paye)}</td><td class="text-right ${f.total-f.paye>0?'text-red-600':''}">${money(f.total-f.paye)}</td>${editable?`<td>${f.nom!=='Non renseigné'&&f.total-f.paye>0?`<button type="button" class="btn btn-outline text-xs" onclick="matReglerModal('${editable}',decodeURIComponent('${encodeURIComponent(f.nom)}'))">💵 Régler à la caisse</button> <button type="button" class="btn btn-outline text-xs" title="Marquer payées les lignes couvertes par les sorties de caisse citant ce fournisseur" onclick="matRapprocherCaisse('${editable}',decodeURIComponent('${encodeURIComponent(f.nom)}'))">🔗 Rapprocher caisse</button>`:''}</td>`:''}</tr>`).join('')}
     </tbody></table></div>`:''}
     <div class="overflow-x-auto mb-4"><table><thead><tr><th>#</th><th class="text-right">Qté</th><th>Désignation</th><th>Fournisseur</th><th class="text-right">P.U</th><th class="text-right">Montant</th><th>Paiement</th><th>Date paiement</th><th>Livraison</th>${editable?'<th></th>':''}</tr></thead><tbody>
       ${L.map((m,i)=>`<tr><td class="text-xs text-gray-400">${m.ordre||i+1}</td><td class="text-right">${m.quantite==null?'—':fmtQte(+m.quantite)}</td>
@@ -3927,6 +3927,31 @@ async function matReglerGo(){
   const h=document.createElement('input'); h.type='hidden'; h.id='bonMatIds'; h.value=R.ids.join(',');
   document.getElementById('bonMontant').closest('.grid').appendChild(h);   // lie le bon aux lignes de matériel ; disparaît avec la fenêtre
 }
+/* Rapprochement fournisseur ↔ caisse : les sorties de caisse du chantier citant le fournisseur dans leur motif soldent ses lignes impayées (dans l'ordre) */
+const frsCle=n=>String(n||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z]/g,'').slice(0,6);
+function matRapprocherCaisse(projetId,fournisseur){
+  const cle=frsCle(fournisseur); if(cle.length<4){ toast('Nom de fournisseur trop court pour rapprocher.','error'); return; }
+  const norm=t=>String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z ]/g,'');
+  const mv=(window._suiviCaisse||[]).filter(m=>m.type==='sortie'&&norm(m.motif).includes(cle));
+  const L=(window._matLignes||[]).filter(m=>(m.fournisseur||'').trim()===fournisseur);
+  const deja=L.filter(matEstPaye).reduce((t,m)=>t+(+m.montant||0),0);
+  const caisse=mv.reduce((t,m)=>t+(+m.montant||0),0);
+  let dispo=caisse-deja; const aPayer=[]; let cum=0;
+  L.filter(m=>!matEstPaye(m)&&!/^Demande\s/i.test(m.statut_paiement||'')).sort((a,b)=>(a.ordre||0)-(b.ordre||0)).forEach(m=>{ const x=+m.montant||0; if(cum+x<=dispo){ cum+=x; aPayer.push(m); } });
+  const reste=L.filter(m=>!matEstPaye(m)).reduce((t,m)=>t+(+m.montant||0),0)-cum;
+  const dateP=mv.map(m=>String(m.date_mouvement).slice(0,10)).sort().pop();
+  window._matRapp={projetId,ids:aPayer.map(m=>m.id),date:dateP};
+  openModal(`<div class="p-5 grid gap-3" style="min-width:320px;max-width:560px"><h3 class="font-bold">🔗 Rapprocher ${escapeHtml(fournisseur)} avec la caisse</h3>
+    <table class="text-xs"><thead><tr><th>Date</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th></tr></thead><tbody>${mv.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.numero||'')}</td><td>${escapeHtml(m.motif||'')}</td><td class="text-right">${money(m.montant)}</td></tr>`).join('')||'<tr><td colspan="4" class="text-gray-400">Aucune sortie de caisse de ce chantier ne cite ce fournisseur.</td></tr>'}</tbody></table>
+    <div class="text-sm">Sorties de caisse : <b>${money(caisse)}</b> · déjà marqué payé : <b>${money(deja)}</b> · disponible : <b>${money(Math.max(0,dispo))}</b></div>
+    <div class="text-sm">${aPayer.length?`<b>${aPayer.length}</b> ligne(s) seront marquées « Payé » (${money(cum)}) :<ul class="text-xs list-disc ml-5">${aPayer.map(m=>`<li>${escapeHtml(m.designation||'')} — ${money(m.montant)}</li>`).join('')}</ul>`:'Aucune ligne ne peut être soldée.'}</div>
+    ${reste>0?`<div class="text-xs text-amber-700">Reste non couvert : ${money(reste)} (lignes laissées « à payer »).</div>`:''}
+    <div class="flex justify-end gap-2"><button class="btn btn-outline" onclick="closeModal()">Annuler</button>${aPayer.length?'<button class="btn btn-primary" onclick="matRapprocherGo()">Marquer payées</button>':''}</div></div>`);
+}
+async function matRapprocherGo(){
+  const R=window._matRapp; if(!R||!R.ids.length) return;
+  await matMarquerRegle(R.ids,'Payé',R.date); closeModal(); toast(R.ids.length+' ligne(s) marquée(s) payée(s).'); renderSuiviChantier(R.projetId);
+}
 async function matMarquerRegle(ids,statut,date){
   if(!ids.length) return;
   const {error}=await sb.from('chantier_materiel').update({statut_paiement:statut,date_paiement:date||null}).in('id',ids);
@@ -4162,6 +4187,7 @@ async function renderSuiviChantier(projetId){
   }
   window._matLignes=matL; window._matProjet=projetId; window._stockLignes=stock||[];
   const cm=[...(caisse||[]),...caisseN], ms=[...(stock||[]),...stockN];
+  window._suiviCaisse=cm;
   const depenses=cm.filter(m=>m.type==='sortie').reduce((t,m)=>t+(+m.montant||0),0);
   const recettes=cm.filter(m=>m.type==='entree').reduce((t,m)=>t+(+m.montant||0),0);
   const coutLigne=m=>-(+m.quantite||0)*(+m.cmup_apres||0);   // sortie = coût positif, retour = coût négatif
