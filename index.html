@@ -4320,6 +4320,7 @@ async function validRattOuvrir(off){
   if(error){ toast(error.message,'error'); return; }
   V.rows=data||[]; V.total=V.rows[0]?.total||0;
   openModal(`<h3 class="text-lg font-bold mb-1">🔗 Valider les rattachements incertains</h3>
+    <div class="flex gap-2 mb-2"><button class="btn btn-primary text-xs">À rattacher</button><button class="btn btn-outline text-xs" onclick="validHistOuvrir()">Historiques à vérifier</button></div>
     <div class="text-xs text-gray-500 mb-2">${V.total} mouvement(s) de sortie dont le client est cité mais le chantier est incertain. Choisissez le chantier puis ✔, ou ignorez.</div>
     <div class="overflow-x-auto" style="max-height:60vh"><table><thead><tr><th>Date</th><th>Motif</th><th class="text-right">Montant</th><th>Chantier</th><th></th></tr></thead><tbody>
     ${V.rows.map(r=>`<tr id="vr_${r.mouvement_id}"><td class="text-xs whitespace-nowrap">${fmtDate(r.date_mouvement)}</td>
@@ -4332,6 +4333,35 @@ async function validRattOuvrir(off){
       <span class="flex gap-2">${V.off>0?`<button class="btn btn-outline" onclick="validRattOuvrir(${Math.max(0,V.off-30)})">← Précédents</button>`:''}${V.off+30<V.total?`<button class="btn btn-outline" onclick="validRattOuvrir(${V.off+30})">Suivants →</button>`:''}
       <button class="btn btn-primary" onclick="validRattToutes()">✔ Valider la page</button></span></div>`);
 }
+/* Historiques à vérifier : mouvements déjà rattachés (avant le suivi de source) dont le lien est douteux — voir sql/caisse_historiques_a_verifier.sql */
+const VH_RAISON={sans_nom:'Aucun nom de client dans le motif',autre_client:'Le motif cite d\'autres clients',date:'Chantier plus éloigné en date que le plus proche'};
+async function validHistOuvrir(off){
+  await chargerChantiersRef(true);
+  const V=window._vh=window._vh||{off:0,total:0}; V.off=off||0;
+  const {data,error}=await sb.rpc('caisse_historiques_a_verifier',{p_limit:30,p_offset:V.off});
+  if(error){ toast(error.message,'error'); return; }
+  const rows=data||[]; V.total=rows[0]?.total||0;
+  openModal(`<h3 class="text-lg font-bold mb-1">🔗 Rattachements historiques à vérifier</h3>
+    <div class="flex gap-2 mb-2"><button class="btn btn-outline text-xs" onclick="validRattOuvrir()">À rattacher</button><button class="btn btn-primary text-xs">Historiques à vérifier</button></div>
+    <div class="text-xs text-gray-500 mb-2">${V.total} mouvement(s) déjà rattachés mais au lien douteux. ✔ confirme le chantier choisi (le mouvement sort de la liste) ; 🔀 permet de choisir n'importe quel chantier.</div>
+    <div class="overflow-x-auto" style="max-height:60vh"><table><thead><tr><th>Date</th><th>Motif</th><th class="text-right">Montant</th><th>Chantier</th><th></th></tr></thead><tbody>
+    ${rows.map(r=>`<tr id="vh_${r.mouvement_id}"><td class="text-xs whitespace-nowrap">${fmtDate(r.date_mouvement)}</td>
+      <td class="text-xs">${escapeHtml(r.motif||'')}<div class="text-[11px] text-amber-700">⚠ ${escapeHtml(VH_RAISON[r.raison]||r.raison)}${r.projet_suggere?' · proposé : '+escapeHtml(chantierLabel(r.projet_suggere,false)):''}</div></td>
+      <td class="text-right whitespace-nowrap ${''}">${money(r.montant)}</td>
+      <td><select id="vhSel_${r.mouvement_id}" style="max-width:240px">${chantierOptionsHtml(r.client_id,r.projet_suggere||r.projet_id).replace(/<option value="__nouveau__">.*?<\/option>/,'').replace(/<option value="">[^<]*<\/option>/,'')}</select><div class="text-[11px] text-gray-400">actuel : ${escapeHtml(chantierLabel(r.projet_id)||'—')}</div></td>
+      <td class="whitespace-nowrap"><button class="btn btn-outline text-xs" title="Confirmer" onclick="validHistAppliquer('${r.mouvement_id}','${r.projet_id}')">✔</button> <button class="btn btn-outline text-xs" title="Choisir un autre chantier" onclick="caisseReaffecterModal('${r.mouvement_id}','${r.projet_id}')">🔀</button></td></tr>`).join('')||'<tr><td colspan="5" class="text-center text-gray-400 p-3">Rien à vérifier.</td></tr>'}
+    </tbody></table></div>
+    <div class="flex justify-between gap-2 mt-3"><button class="btn btn-outline" onclick="closeModal()">Fermer</button>
+      <span class="flex gap-2">${V.off>0?`<button class="btn btn-outline" onclick="validHistOuvrir(${Math.max(0,V.off-30)})">← Précédents</button>`:''}${V.off+30<V.total?`<button class="btn btn-outline" onclick="validHistOuvrir(${V.off+30})">Suivants →</button>`:''}</span></div>`);
+}
+async function validHistAppliquer(id,projetActuel){
+  const v=document.getElementById('vhSel_'+id)?.value; if(!v){ toast('Choisissez un chantier.','error'); return; }
+  const patch=v===projetActuel?{projet_source:'manuel'}:{projet_id:v,projet_source:'manuel'};
+  const {error}=await sb.from('caisse_mouvements').update(patch).eq('id',id);
+  if(error){ toast(error.message,'error'); return; }
+  document.getElementById('vh_'+id)?.remove(); toast(v===projetActuel?'Rattachement confirmé.':'Mouvement transféré.');
+}
+
 async function validRattAppliquer(id,silencieux){
   const v=document.getElementById('vrSel_'+id)?.value; if(!v) { if(!silencieux) toast('Choisissez un chantier.','error'); return false; }
   const {error}=await sb.from('caisse_mouvements').update({projet_id:v,projet_source:'manuel'}).eq('id',id).is('projet_id',null);
