@@ -4107,6 +4107,14 @@ async function renderSuiviChantier(projetId){
     sb.from('mouvements_stock').select('*, composants(nom,unite,cmup,prix_vente)').eq('projet_id',projetId).order('created_at',{ascending:false}),
     sb.from('chantier_materiel').select('*').eq('projet_id',projetId).order('ordre',{ascending:true})
   ]);
+  await chargerChantiersRef();
+  const {data:trf}=await sb.from('caisse_transferts_chantier').select('id,mouvement_id,ancien_projet_id,nouveau_projet_id,auteur_id,created_at,caisse_mouvements(numero,motif,montant,type,date_mouvement)').or(`nouveau_projet_id.eq.${projetId},ancien_projet_id.eq.${projetId}`).order('created_at',{ascending:false});
+  const auIds=[...new Set((trf||[]).map(x=>x.auteur_id).filter(Boolean))];
+  const {data:auPr}=auIds.length?await sb.from('profiles').select('id,nom_complet').in('id',auIds):{data:[]};
+  const auNom=id=>(auPr||[]).find(x=>x.id===id)?.nom_complet||'—';
+  const trfDate=t=>new Date(t.created_at).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'});
+  const trfEntrant={}; (trf||[]).filter(t=>t.nouveau_projet_id===projetId&&!trfEntrant[t.mouvement_id]).forEach(t=>{ trfEntrant[t.mouvement_id]=t; });
+  const trfSortants=(trf||[]).filter(t=>t.ancien_projet_id===projetId&&t.nouveau_projet_id!==projetId);
   const {data:pjS}=await sb.from('projets').select('*').eq('id',projetId).single();
   const nFact=pjS?.n_facture||'', cles=[...new Set(facturesCles(nFact))];
   let caisseN=[], stockN=[];
@@ -4172,10 +4180,14 @@ async function renderSuiviChantier(projetId){
     ${stockValorisationHtml(ms)}
     <h3 class="font-semibold text-sm mb-1">💵 Mouvements de caisse (${cm.length})</h3>
     <div class="overflow-x-auto mb-4"><table><thead><tr><th>Date</th><th>Caisse</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
-      ${cm.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.caisses?.nom||'—')}</td><td>${escapeHtml(m.numero||'—')}</td><td>${escapeHtml(m.motif||'')}${m.beneficiaire?' — '+escapeHtml(m.beneficiaire):''}</td>
+      ${cm.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.caisses?.nom||'—')}</td><td>${escapeHtml(m.numero||'—')}</td><td>${escapeHtml(m.motif||'')}${m.beneficiaire?' — '+escapeHtml(m.beneficiaire):''}${trfEntrant[m.id]?`<div class="text-[11px] text-amber-700">🔀 transféré ${trfEntrant[m.id].ancien_projet_id?'depuis '+escapeHtml(chantierLabel(trfEntrant[m.id].ancien_projet_id)):'(détaché d\'un chantier)'} le ${trfDate(trfEntrant[m.id])} par ${escapeHtml(auNom(trfEntrant[m.id].auteur_id))}</div>`:''}</td>
         <td class="text-right font-semibold ${m.type==='entree'?'text-emerald-600':'text-red-600'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</td>
         <td class="whitespace-nowrap"><button type="button" class="btn btn-outline text-xs" title="Transférer ce mouvement vers un autre chantier" onclick="caisseReaffecterModal('${m.id}','${projetId}')">🔀 Réaffecter</button></td></tr>`).join('')||'<tr><td colspan="6" class="text-gray-400 text-center p-3">Aucun bon de caisse rattaché. Rattachez-les depuis la caisse (bon d\'entrée / de sortie → « Chantier rattaché »).</td></tr>'}
     </tbody></table></div>
+    ${trfSortants.length?`<h3 class="font-semibold text-sm mb-1">🔀 Mouvements de caisse transférés hors de ce chantier (${trfSortants.length})</h3>
+    <div class="overflow-x-auto mb-4"><table><thead><tr><th>Mouvement</th><th>Motif</th><th class="text-right">Montant</th><th>Transféré vers</th><th>Le</th><th>Par</th></tr></thead><tbody>
+      ${trfSortants.map(t=>{ const mv=t.caisse_mouvements||{}; return `<tr><td>${escapeHtml(mv.numero||'—')}</td><td class="text-xs">${escapeHtml(mv.motif||'')}</td><td class="text-right">${mv.type==='entree'?'+':'−'} ${money(mv.montant)}</td><td class="text-xs">${t.nouveau_projet_id?escapeHtml(chantierLabel(t.nouveau_projet_id)):'<i>détaché</i>'}</td><td class="text-xs">${trfDate(t)}</td><td class="text-xs">${escapeHtml(auNom(t.auteur_id))}</td></tr>`; }).join('')}
+    </tbody></table></div>`:''}
     <div class="flex flex-wrap items-center justify-between gap-2 mb-1"><h3 class="font-semibold text-sm">📦 Mouvements de stock (${ms.length})</h3><button class="btn btn-outline text-xs" onclick="stockHistoriqueModal('${projetId}')">🕘 Historique des modifications</button></div>
     <div class="overflow-x-auto"><table><thead><tr><th>Date</th><th>Composant</th><th>Type</th><th class="text-right">Quantité</th><th class="text-right">Coût</th><th>Motif / réf.</th><th></th></tr></thead><tbody>
       ${ms.map(m=>{ const t=STOCK_TYPE_LABELS[m.type]||{icon:'',label:m.type,color:'#6b7280'}; return `<tr><td class="text-xs">${new Date(m.created_at).toLocaleDateString('fr-FR')}</td><td>${escapeHtml(m.composants?.nom||'—')}</td>
