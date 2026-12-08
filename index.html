@@ -3945,6 +3945,29 @@ async function rattacherMouvementsFacture(projetId){
   renderSuiviChantier(projetId);
 }
 
+/* Réaffectation d'un mouvement de caisse vers un autre chantier (ou détachement) depuis le suivi du chantier */
+async function caisseReaffecterModal(id,projetOrigine){
+  await chargerChantiersRef();
+  const {data:m,error}=await sb.from('caisse_mouvements').select('id,numero,motif,montant,type,date_mouvement,projet_id').eq('id',id).single();
+  if(error||!m){ toast(error?.message||'Mouvement introuvable.','error'); return; }
+  openModal(`<h3 class="text-lg font-bold mb-1">🔀 Réaffecter le mouvement ${escapeHtml(m.numero||'')}</h3>
+    <div class="text-sm mb-1">${escapeHtml(m.motif||'')} — <b class="${m.type==='entree'?'text-emerald-600':'text-red-600'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</b></div>
+    <div class="text-xs text-gray-500 mb-3">Actuellement : ${escapeHtml(chantierLabel(m.projet_id)||'aucun chantier')}</div>
+    <div class="grid gap-3">${chantierPickerHtml('raff','',{tousClients:true})}</div>
+    <div class="flex flex-wrap justify-end gap-2 mt-4">
+      <button class="btn btn-outline" onclick="closeModal()">Annuler</button>
+      ${m.projet_id?`<button class="btn btn-outline" onclick="caisseReaffecter('${m.id}',null,'${projetOrigine}')">Détacher du chantier</button>`:''}
+      <button class="btn btn-primary" onclick="caisseReaffecter('${m.id}',chantierValeur('raff'),'${projetOrigine}')">Transférer</button></div>`);
+}
+async function caisseReaffecter(id,cible,projetOrigine){
+  if(cible!==null&&!cible){ toast('Choisissez un client puis un chantier.','error'); return; }
+  if(cible===projetOrigine){ toast('Déjà rattaché à ce chantier.','error'); return; }
+  const {error}=await sb.from('caisse_mouvements').update({projet_id:cible,projet_source:cible?'manuel':null}).eq('id',id);
+  if(error){ toast(error.message,'error'); return; }
+  closeModal(); toast(cible?'Mouvement transféré vers '+chantierLabel(cible,false)+'.':'Mouvement détaché du chantier.');
+  renderSuiviChantier(projetOrigine);
+}
+
 /* Impression du calcul du matériel d'un chantier (moteur d'impression sécurisé : en-tête, pied, QR) */
 async function matImprimer(projetId){
   const win=window.open('','_blank','width=1000,height=900'); if(!win){ toast('Autorisez les fenêtres pop-up pour imprimer.','error'); return; }
@@ -4148,9 +4171,10 @@ async function renderSuiviChantier(projetId){
     </div>
     ${stockValorisationHtml(ms)}
     <h3 class="font-semibold text-sm mb-1">💵 Mouvements de caisse (${cm.length})</h3>
-    <div class="overflow-x-auto mb-4"><table><thead><tr><th>Date</th><th>Caisse</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th></tr></thead><tbody>
+    <div class="overflow-x-auto mb-4"><table><thead><tr><th>Date</th><th>Caisse</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
       ${cm.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.caisses?.nom||'—')}</td><td>${escapeHtml(m.numero||'—')}</td><td>${escapeHtml(m.motif||'')}${m.beneficiaire?' — '+escapeHtml(m.beneficiaire):''}</td>
-        <td class="text-right font-semibold ${m.type==='entree'?'text-emerald-600':'text-red-600'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</td></tr>`).join('')||'<tr><td colspan="5" class="text-gray-400 text-center p-3">Aucun bon de caisse rattaché. Rattachez-les depuis la caisse (bon d\'entrée / de sortie → « Chantier rattaché »).</td></tr>'}
+        <td class="text-right font-semibold ${m.type==='entree'?'text-emerald-600':'text-red-600'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</td>
+        <td class="whitespace-nowrap"><button type="button" class="btn btn-outline text-xs" title="Transférer ce mouvement vers un autre chantier" onclick="caisseReaffecterModal('${m.id}','${projetId}')">🔀 Réaffecter</button></td></tr>`).join('')||'<tr><td colspan="6" class="text-gray-400 text-center p-3">Aucun bon de caisse rattaché. Rattachez-les depuis la caisse (bon d\'entrée / de sortie → « Chantier rattaché »).</td></tr>'}
     </tbody></table></div>
     <div class="flex flex-wrap items-center justify-between gap-2 mb-1"><h3 class="font-semibold text-sm">📦 Mouvements de stock (${ms.length})</h3><button class="btn btn-outline text-xs" onclick="stockHistoriqueModal('${projetId}')">🕘 Historique des modifications</button></div>
     <div class="overflow-x-auto"><table><thead><tr><th>Date</th><th>Composant</th><th>Type</th><th class="text-right">Quantité</th><th class="text-right">Coût</th><th>Motif / réf.</th><th></th></tr></thead><tbody>
