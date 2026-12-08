@@ -4127,8 +4127,9 @@ async function renderEtatChantiers(el){
       <button class="btn btn-outline text-xs" onclick="window._ec={du:'',au:'',etape:'',type:'',chantier:'',q:''};showPage('etat-chantiers')">Réinitialiser</button>
     </div>
     <div class="flex flex-wrap justify-end gap-2 mb-3">
-      <button class="btn btn-outline" onclick="ecExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="ecImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="ecEnvoyer()">📤 WhatsApp / e-mail</button>
+      <button class="btn btn-outline" onclick="ecRegleTypeOuvrir()">⚙️ Règles de type (caisse)</button><button class="btn btn-outline" onclick="ecExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="ecImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="ecEnvoyer()">📤 WhatsApp / e-mail</button>
     </div>
+    <div id="ecTypesCaisse" class="mb-4"></div>
     <div id="ecResultats" class="text-sm text-gray-400">Chargement…</div>`;
   await ecCharger();
 }
@@ -4145,7 +4146,58 @@ async function ecCharger(){
   if(e1||e2){ host.innerHTML=`<div class="text-red-600">${escapeHtml((e1||e2).message)}</div>`; return; }
   window._ecMat={rows:mat||[],erreur:e3||null};
   window._ecBrut={caisse:caisse||[],stock:stock||[],devis:devis||[]};
-  window._ecCalc=ecCalc(caisse||[],stock||[],devis||[]); ecAfficher();
+  window._ecCalc=ecCalc(caisse||[],stock||[],devis||[]); ecAfficher(); ecTypesCaisse();
+}
+/* Dépenses de caisse par type — tous mouvements, chantier rattaché ou non (type hérité du chantier, sinon déduit du motif : sql/caisse_type_chantier.sql) */
+async function ecTypesCaisse(){
+  const host=document.getElementById('ecTypesCaisse'); if(!host) return;
+  const E=window._ec;
+  const {data,error}=await sb.rpc('depenses_caisse_par_type',{p_du:E.du||null,p_au:E.au||null});
+  if(error){ host.innerHTML=`<div class="card p-3 text-xs text-gray-500">Synthèse par type indisponible : ${escapeHtml(error.message)} (exécuter sql/caisse_type_chantier.sql)</div>`; return; }
+  const L=Object.fromEntries((data||[]).map(r=>[r.type_chantier,r])), ordre=[...Object.keys(TYPES_CHANTIER),'non_affecte'];
+  const tot=ordre.reduce((t,k)=>t+(+L[k]?.depenses||0),0);
+  host.innerHTML=`<h4 class="font-semibold text-sm mb-1">💵 Dépenses de caisse par type de chantier${E.du||E.au?' (période filtrée)':''}</h4>
+    <div class="card p-0 overflow-x-auto"><table><thead><tr><th>Type</th><th class="text-right">Mouvements</th><th class="text-right">dont sans chantier</th><th class="text-right">Dépenses</th><th class="text-right">Part</th></tr></thead><tbody>
+    ${ordre.map(k=>{ const r=L[k]; if(!r) return ''; return `<tr><td>${k==='non_affecte'?'<span class="pill" style="color:#9ca3af">Non affecté</span>':typeChantierPill(k)}</td><td class="text-right">${r.nb}</td><td class="text-right">${r.nb_sans_chantier}</td><td class="text-right font-semibold">${money(+r.depenses)}</td><td class="text-right">${tot>0?Math.round(+r.depenses/tot*100)+' %':'—'}</td></tr>`; }).join('')}
+    </tbody><tfoot><tr><th colspan="3" class="text-right">Total</th><th class="text-right">${money(tot)}</th><th></th></tr></tfoot></table></div>
+    <div class="text-xs text-gray-400 mt-1">Type = celui du chantier rattaché, sinon déduit d'un mot-clé du motif (⚙️ Règles de type).</div>`;
+}
+async function ecRegleTypeOuvrir(){
+  const {data,error}=await sb.from('caisse_regles_type').select('*').order('ordre').order('mot_cle');
+  if(error){ toast(error.message+' (exécuter sql/caisse_type_chantier.sql)','error'); return; }
+  window._ecRegles=data||[];
+  openModal(`<div class="p-5" style="min-width:320px;max-width:640px">
+    <div class="flex justify-between items-center mb-2"><h3 class="font-bold">⚙️ Règles de type — mouvements de caisse sans chantier typé</h3><button class="btn btn-outline text-xs" onclick="closeModal()">✕</button></div>
+    <p class="text-xs text-gray-500 mb-3">Un mouvement dont le motif contient ce mot entier reçoit ce type (priorité : ordre croissant, puis mot le plus long). Le type du chantier rattaché l'emporte toujours.</p>
+    <div class="grid sm:grid-cols-[1fr_1fr_90px_auto] gap-2 mb-3 items-end">
+      <div class="field"><label>Mot-clé</label>${fieldWrap('🔎','<input id="rtMot" placeholder="ex: cornière">')}</div>
+      <div class="field"><label>Type</label>${fieldWrap('🛠️',`<select id="rtType">${typeChantierOptions('')}</select>`)}</div>
+      <div class="field"><label>Ordre</label>${fieldWrap('#','<input id="rtOrdre" type="number" value="50">')}</div>
+      <button class="btn btn-primary" onclick="ecRegleTypeAjouter()">+ Ajouter</button>
+    </div>
+    <div class="card overflow-x-auto" style="max-height:45vh;overflow-y:auto"><table><thead><tr><th>Mot-clé</th><th>Type</th><th>Ordre</th><th></th></tr></thead><tbody>
+    ${window._ecRegles.map(r=>`<tr><td>${escapeHtml(r.mot_cle)}</td><td>${typeChantierPill(r.type_chantier)}</td><td>${r.ordre}</td><td class="text-right"><button class="text-xs text-red-600" onclick="ecRegleTypeSupprimer('${r.id}')">🗑</button></td></tr>`).join('')||'<tr><td colspan="4" class="text-gray-400 text-center p-3">Aucune règle.</td></tr>'}
+    </tbody></table></div>
+    <div class="flex justify-between items-center mt-3"><span class="text-xs text-gray-400">Après modification, réappliquez aux mouvements existants (types saisis à la main conservés).</span><button class="btn btn-outline" onclick="ecRegleTypeReappliquer()">♻️ Réappliquer</button></div></div>`);
+}
+async function ecRegleTypeAjouter(){
+  const mot=document.getElementById('rtMot').value.trim(), type=document.getElementById('rtType').value, ordre=+document.getElementById('rtOrdre').value||50;
+  if(!mot||!type){ toast('Mot-clé et type requis.','error'); return; }
+  const {error}=await sb.from('caisse_regles_type').insert({mot_cle:mot,type_chantier:type,ordre});
+  if(error){ toast(error.code==='23505'?'Règle déjà existante pour ce mot-clé.':error.message,'error'); return; }
+  toast('Règle ajoutée.'); ecRegleTypeOuvrir();
+}
+async function ecRegleTypeSupprimer(id){
+  if(!confirm('Supprimer cette règle ?')) return;
+  const {error}=await sb.from('caisse_regles_type').delete().eq('id',id);
+  if(error){ toast(error.message,'error'); return; }
+  ecRegleTypeOuvrir();
+}
+async function ecRegleTypeReappliquer(){
+  if(!confirm('Réappliquer les règles à tous les mouvements de caisse (types saisis à la main conservés) ?')) return;
+  const {data,error}=await sb.rpc('caisse_reappliquer_types');
+  if(error){ toast(error.message,'error'); return; }
+  toast((data||0)+' mouvement(s) recalculé(s).'); closeModal(); ecTypesCaisse();
 }
 const ecCout=m=>-(+m.quantite||0)*(+(m.cmup_apres??m.prix_unitaire)||0);   // sortie = coût positif, retour = coût négatif
 function ecCalc(caisse,stock,devis){
