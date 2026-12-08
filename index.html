@@ -3334,19 +3334,19 @@ function renderProjetsBody(){
     host.innerHTML=data.length?`<div class="entity-grid">${data.map(p=>entityCardHtml({
       icon:'🏗️',title:escapeHtml(p.libelle),subtitle:escapeHtml(p.code),
       badge:badge(STATUT_PROJET,p.etape),
-      lines:[escapeHtml(p.clients?[p.clients.nom,p.clients.prenoms].filter(Boolean).join(' '):'—'),`${fmtDate(p.date_debut)} → ${fmtDate(p.date_fin)}`,etapeSelect(p)],
+      lines:[typeChantierPill(p.type_chantier),escapeHtml(p.clients?[p.clients.nom,p.clients.prenoms].filter(Boolean).join(' '):'—'),`${fmtDate(p.date_debut)} → ${fmtDate(p.date_fin)}`,etapeSelect(p)],
       actionsHtml:actionsHtml(p)
     })).join('')}</div>`:'<div class="card text-center text-gray-400 p-8">Aucun chantier.</div>';
   } else {
     host.innerHTML=`<div class="card overflow-x-auto">
-      <table><thead><tr><th>Code</th><th>Libellé</th><th>Client</th><th>Début</th><th>Fin</th><th>Étape</th><th></th></tr></thead>
+      <table><thead><tr><th>Code</th><th>Libellé</th><th>Type</th><th>Client</th><th>Début</th><th>Fin</th><th>Étape</th><th></th></tr></thead>
       <tbody>${data.map(p=>`<tr>
-        <td class="font-semibold">${escapeHtml(p.code)}</td><td>${escapeHtml(p.libelle)}</td>
+        <td class="font-semibold">${escapeHtml(p.code)}</td><td>${escapeHtml(p.libelle)}</td><td>${typeChantierPill(p.type_chantier)}</td>
         <td>${escapeHtml(p.clients?[p.clients.nom,p.clients.prenoms].filter(Boolean).join(' '):'—')}</td>
         <td>${fmtDate(p.date_debut)}</td><td>${fmtDate(p.date_fin)}</td>
         <td>${etapeSelect(p)}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(p)}</td>
-      </tr>`).join('')||'<tr><td colspan="7" class="text-gray-400 p-4">Aucun chantier.</td></tr>'}</tbody></table>
+      </tr>`).join('')||'<tr><td colspan="8" class="text-gray-400 p-4">Aucun chantier.</td></tr>'}</tbody></table>
     </div>`;
   }
 }
@@ -3360,7 +3360,7 @@ async function chargerChantiersRef(force){
   if(window._chantiersRef && !force) return window._chantiersRef;
   const [{data:clients},{data:projets}]=await Promise.all([
     sb.from('clients').select('id,nom,prenoms').order('nom'),
-    sb.from('projets').select('id,code,libelle,client_id,etape').order('created_at',{ascending:false})
+    sb.from('projets').select('id,code,libelle,client_id,etape,type_chantier').order('created_at',{ascending:false})
   ]);
   window._chantiersRef={clients:clients||[],projets:projets||[]};
   return window._chantiersRef;
@@ -3372,15 +3372,20 @@ function chantierLabel(projetId,avecClient=true){
   const cl=avecClient?chantierNomClient(p.client_id):'';
   return `${p.code?p.code+' — ':''}${p.libelle}${cl?' ('+cl+')':''}`;
 }
+const TYPES_CHANTIER={inox:{lib:'Inox',icone:'🔩',couleur:'#0891b2'},alu:{lib:'Aluminium',icone:'🪟',couleur:'#4f46e5'},ferronnerie:{lib:'Ferronnerie',icone:'⚒️',couleur:'#b45309'},volets_roulants:{lib:'Volets roulants',icone:'🎚️',couleur:'#059669'}};
+const typeChantierLib=t=>TYPES_CHANTIER[t]?TYPES_CHANTIER[t].icone+' '+TYPES_CHANTIER[t].lib:'Non typé';
+const typeChantierPill=t=>t&&TYPES_CHANTIER[t]?`<span class="pill" style="color:${TYPES_CHANTIER[t].couleur};border-color:${TYPES_CHANTIER[t].couleur}">${typeChantierLib(t)}</span>`:'<span class="pill" style="color:#9ca3af">Non typé</span>';
+const typeChantierOptions=(sel,tous)=>(tous?`<option value="">${tous}</option>`:'<option value="">— Choisir le type —</option>')+Object.entries(TYPES_CHANTIER).map(([k,v])=>`<option value="${k}" ${k===sel?'selected':''}>${v.icone} ${v.lib}</option>`).join('');
+function chantierTypeDe(projetId){ return (window._chantiersRef?.projets||[]).find(x=>x.id===projetId)?.type_chantier||''; }
 function chantierBadgeHtml(projetId){
-  return projetId?`<div class="text-[11px] text-violet-700 mt-0.5" title="Chantier rattaché">🏗️ ${escapeHtml(chantierLabel(projetId))}</div>`:'';
+  return projetId?`<div class="text-[11px] text-violet-700 mt-0.5" title="Chantier rattaché">🏗️ ${escapeHtml(chantierLabel(projetId))} ${typeChantierPill(chantierTypeDe(projetId))}</div>`:'';
 }
 function chantierOptionsHtml(clientId,projetId){
   if(!clientId) return `<option value="">— Choisissez d'abord le client —</option>`;
   const liste=(window._chantiersRef?.projets||[]).filter(p=>p.client_id===clientId);
   const nouveau=`<option value="__nouveau__">➕ Nouveau chantier pour ce client…</option>`;
   if(!liste.length) return `<option value="">Aucun chantier pour ce client</option>`+nouveau;
-  return `<option value="">— Aucun chantier —</option>`+liste.map(p=>`<option value="${p.id}" ${p.id===projetId?'selected':''}>${escapeHtml((p.code?p.code+' — ':'')+p.libelle)}${p.etape==='termine'?' (terminé)':p.etape==='annule'?' (annulé)':''}</option>`).join('')+nouveau;
+  return `<option value="">— Aucun chantier —</option>`+liste.map(p=>`<option value="${p.id}" ${p.id===projetId?'selected':''}>${escapeHtml((p.code?p.code+' — ':'')+p.libelle)}${p.type_chantier?' ['+escapeHtml(TYPES_CHANTIER[p.type_chantier]?.lib||'')+']':''}${p.etape==='termine'?' (terminé)':p.etape==='annule'?' (annulé)':''}</option>`).join('')+nouveau;
 }
 // Création rapide d'un chantier rattaché au client choisi (depuis un bon de caisse, un mouvement de stock…)
 async function chantierSelectChange(prefixe){
@@ -3388,7 +3393,10 @@ async function chantierSelectChange(prefixe){
   const clientId=document.getElementById(prefixe+'Client')?.value||'';
   const libelle=(prompt('Nom du nouveau chantier de '+(chantierNomClient(clientId)||'ce client')+' :')||'').trim();
   if(!libelle){ sel.value=''; return; }
-  const {data,error}=await sb.from('projets').insert({libelle,client_id:clientId,created_by:CURRENT_USER?.id||null}).select('id,code,libelle,client_id,etape').single();
+  const cle=(prompt('Type de chantier :\n1 = Inox\n2 = Aluminium\n3 = Ferronnerie\n4 = Volets roulants')||'').trim();
+  const type_chantier=['inox','alu','ferronnerie','volets_roulants'][(+cle||0)-1];
+  if(!type_chantier){ toast('Type de chantier obligatoire (1 à 4).','error'); sel.value=''; return; }
+  const {data,error}=await sb.from('projets').insert({libelle,client_id:clientId,type_chantier,created_by:CURRENT_USER?.id||null}).select('id,code,libelle,client_id,etape,type_chantier').single();
   if(error){ toast(error.message,'error'); sel.value=''; return; }
   window._chantiersRef.projets.unshift(data);
   sel.innerHTML=chantierOptionsHtml(clientId,data.id);
@@ -3446,6 +3454,7 @@ async function renderProjetForm(el,opts={}){
         </div>`}
         <div class="field sm:col-span-3"><label>Libellé du chantier${opts.depuisClient?' (facultatif : laisser vide = client seul)':''}</label>${fieldWrap('🏠',`<input id="pjLibelle" ${opts.depuisClient?'':'required'} value="${escapeHtml(p.libelle||'')}">`)}</div>
         <div class="field sm:col-span-2" id="pjClientExistant"><label>Client</label>${fieldWrap('👤',smartSelect('pjClient',clientItems(),p.client_id,{placeholder:'Rechercher un client…'}))}</div>
+        <div class="field"><label>Type de chantier *</label>${fieldWrap('🛠️',`<select id="pjType" required>${typeChantierOptions(p.type_chantier)}</select>`)}</div>
         <div class="field"><label>Catégorie</label>${fieldWrap('🏷️',`<select id="pjCategorie"><option ${p.categorie==='Habitation'?'selected':''}>Habitation</option><option ${p.categorie==='Bureau'?'selected':''}>Bureau</option><option ${p.categorie==='Commerce'?'selected':''}>Commerce</option><option ${p.categorie==='Industriel'?'selected':''}>Industriel</option></select>`)}</div>
         <div class="field sm:col-span-2"><label>N° de facture rattaché (relie caisse et stock au chantier)</label><div class="flex gap-2">${fieldWrap('🧾',`<input id="pjNFacture" placeholder="Ex. N°27484" value="${escapeHtml(p.n_facture||'')}">`)}<button type="button" class="btn btn-outline" onclick="pjAutoNFacture()">✨ Auto</button></div></div>
         <div class="field"><label>Date début</label>${fieldWrap('📅',`<input id="pjDateDebut" type="date" value="${p.date_debut||''}">`)}</div>
@@ -3503,7 +3512,7 @@ async function renderProjetForm(el,opts={}){
   document.getElementById('projetForm').onsubmit=async (e)=>{
     e.preventDefault();
     const nouveau=!!document.getElementById('pjNouveauClient')?.checked;
-    const rec={libelle:val('pjLibelle'),client_id:nouveau?'':val('pjClient'),categorie:val('pjCategorie'),date_debut:val('pjDateDebut')||null,date_fin:val('pjDateFin')||null,pays:val('pjPays'),commune:val('pjCommune'),quartier:val('pjQuartier'),source:val('pjSource'),responsable:val('pjResponsable'),description:val('pjDescription'),latitude:val('pjLat')?+val('pjLat'):null,longitude:val('pjLng')?+val('pjLng'):null,n_facture:val('pjNFacture')||chantierNumFacture({libelle:val('pjLibelle')})||null};
+    const rec={libelle:val('pjLibelle'),client_id:nouveau?'':val('pjClient'),categorie:val('pjCategorie'),type_chantier:val('pjType')||null,date_debut:val('pjDateDebut')||null,date_fin:val('pjDateFin')||null,pays:val('pjPays'),commune:val('pjCommune'),quartier:val('pjQuartier'),source:val('pjSource'),responsable:val('pjResponsable'),description:val('pjDescription'),latitude:val('pjLat')?+val('pjLat'):null,longitude:val('pjLng')?+val('pjLng'):null,n_facture:val('pjNFacture')||chantierNumFacture({libelle:val('pjLibelle')})||null};
     const id=val('pjId');
     let clientCree=null;
     if(nouveau){
@@ -4100,7 +4109,7 @@ async function renderSuiviChantier(projetId){
 /* ============================== ÉTAT DE SUIVI CHANTIER (matériel & dépenses) ==============================
    Synthèse par chantier : dépenses de caisse et matériaux sortis du stock (valorisés au CMUP), comparés au montant
    du devis ; détail d'un chantier (dépenses, matériel par article) ; impression, Excel (CSV) et envoi. */
-window._ec=window._ec||{du:'',au:'',etape:'',chantier:'',q:''};
+window._ec=window._ec||{du:'',au:'',etape:'',type:'',chantier:'',q:''};
 async function renderEtatChantiers(el){
   await chargerChantiersRef(true);
   const E=window._ec, R=window._chantiersRef;
@@ -4113,12 +4122,14 @@ async function renderEtatChantiers(el){
       <span class="text-xs text-gray-500">Du</span><input type="date" class="border rounded-lg px-2 py-1.5 text-sm" style="width:auto" value="${E.du}" onchange="window._ec.du=this.value;ecCharger()">
       <span class="text-xs text-gray-500">au</span><input type="date" class="border rounded-lg px-2 py-1.5 text-sm" style="width:auto" value="${E.au}" onchange="window._ec.au=this.value;ecCharger()">
       ${sel('etape',[['','🧭 Toutes les étapes'],...Object.entries(STATUT_PROJET).map(([k,v])=>[k,v.label])])}
+      ${sel('type',[['','🛠️ Tous les types'],...Object.entries(TYPES_CHANTIER).map(([k,v])=>[k,v.icone+' '+v.lib]),['_aucun','Non typé']])}
       ${sel('chantier',[['','🏗️ Tous les chantiers (synthèse)'],...R.projets.map(p=>[p.id,(p.code?p.code+' — ':'')+p.libelle])])}
-      <button class="btn btn-outline text-xs" onclick="window._ec={du:'',au:'',etape:'',chantier:'',q:''};showPage('etat-chantiers')">Réinitialiser</button>
+      <button class="btn btn-outline text-xs" onclick="window._ec={du:'',au:'',etape:'',type:'',chantier:'',q:''};showPage('etat-chantiers')">Réinitialiser</button>
     </div>
     <div class="flex flex-wrap justify-end gap-2 mb-3">
-      <button class="btn btn-outline" onclick="ecExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="ecImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="ecEnvoyer()">📤 WhatsApp / e-mail</button>
+      <button class="btn btn-outline" onclick="ecRegleTypeOuvrir()">⚙️ Règles de type (caisse)</button><button class="btn btn-outline" onclick="ecExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="ecImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="ecEnvoyer()">📤 WhatsApp / e-mail</button>
     </div>
+    <div id="ecTypesCaisse" class="mb-4"></div>
     <div id="ecResultats" class="text-sm text-gray-400">Chargement…</div>`;
   await ecCharger();
 }
@@ -4135,7 +4146,58 @@ async function ecCharger(){
   if(e1||e2){ host.innerHTML=`<div class="text-red-600">${escapeHtml((e1||e2).message)}</div>`; return; }
   window._ecMat={rows:mat||[],erreur:e3||null};
   window._ecBrut={caisse:caisse||[],stock:stock||[],devis:devis||[]};
-  window._ecCalc=ecCalc(caisse||[],stock||[],devis||[]); ecAfficher();
+  window._ecCalc=ecCalc(caisse||[],stock||[],devis||[]); ecAfficher(); ecTypesCaisse();
+}
+/* Dépenses de caisse par type — tous mouvements, chantier rattaché ou non (type hérité du chantier, sinon déduit du motif : sql/caisse_type_chantier.sql) */
+async function ecTypesCaisse(){
+  const host=document.getElementById('ecTypesCaisse'); if(!host) return;
+  const E=window._ec;
+  const {data,error}=await sb.rpc('depenses_caisse_par_type',{p_du:E.du||null,p_au:E.au||null});
+  if(error){ host.innerHTML=`<div class="card p-3 text-xs text-gray-500">Synthèse par type indisponible : ${escapeHtml(error.message)} (exécuter sql/caisse_type_chantier.sql)</div>`; return; }
+  const L=Object.fromEntries((data||[]).map(r=>[r.type_chantier,r])), ordre=[...Object.keys(TYPES_CHANTIER),'non_affecte'];
+  const tot=ordre.reduce((t,k)=>t+(+L[k]?.depenses||0),0);
+  host.innerHTML=`<h4 class="font-semibold text-sm mb-1">💵 Dépenses de caisse par type de chantier${E.du||E.au?' (période filtrée)':''}</h4>
+    <div class="card p-0 overflow-x-auto"><table><thead><tr><th>Type</th><th class="text-right">Mouvements</th><th class="text-right">dont sans chantier</th><th class="text-right">Dépenses</th><th class="text-right">Part</th></tr></thead><tbody>
+    ${ordre.map(k=>{ const r=L[k]; if(!r) return ''; return `<tr><td>${k==='non_affecte'?'<span class="pill" style="color:#9ca3af">Non affecté</span>':typeChantierPill(k)}</td><td class="text-right">${r.nb}</td><td class="text-right">${r.nb_sans_chantier}</td><td class="text-right font-semibold">${money(+r.depenses)}</td><td class="text-right">${tot>0?Math.round(+r.depenses/tot*100)+' %':'—'}</td></tr>`; }).join('')}
+    </tbody><tfoot><tr><th colspan="3" class="text-right">Total</th><th class="text-right">${money(tot)}</th><th></th></tr></tfoot></table></div>
+    <div class="text-xs text-gray-400 mt-1">Type = celui du chantier rattaché, sinon déduit d'un mot-clé du motif (⚙️ Règles de type).</div>`;
+}
+async function ecRegleTypeOuvrir(){
+  const {data,error}=await sb.from('caisse_regles_type').select('*').order('ordre').order('mot_cle');
+  if(error){ toast(error.message+' (exécuter sql/caisse_type_chantier.sql)','error'); return; }
+  window._ecRegles=data||[];
+  openModal(`<div class="p-5" style="min-width:320px;max-width:640px">
+    <div class="flex justify-between items-center mb-2"><h3 class="font-bold">⚙️ Règles de type — mouvements de caisse sans chantier typé</h3><button class="btn btn-outline text-xs" onclick="closeModal()">✕</button></div>
+    <p class="text-xs text-gray-500 mb-3">Un mouvement dont le motif contient ce mot entier reçoit ce type (priorité : ordre croissant, puis mot le plus long). Le type du chantier rattaché l'emporte toujours.</p>
+    <div class="grid sm:grid-cols-[1fr_1fr_90px_auto] gap-2 mb-3 items-end">
+      <div class="field"><label>Mot-clé</label>${fieldWrap('🔎','<input id="rtMot" placeholder="ex: cornière">')}</div>
+      <div class="field"><label>Type</label>${fieldWrap('🛠️',`<select id="rtType">${typeChantierOptions('')}</select>`)}</div>
+      <div class="field"><label>Ordre</label>${fieldWrap('#','<input id="rtOrdre" type="number" value="50">')}</div>
+      <button class="btn btn-primary" onclick="ecRegleTypeAjouter()">+ Ajouter</button>
+    </div>
+    <div class="card overflow-x-auto" style="max-height:45vh;overflow-y:auto"><table><thead><tr><th>Mot-clé</th><th>Type</th><th>Ordre</th><th></th></tr></thead><tbody>
+    ${window._ecRegles.map(r=>`<tr><td>${escapeHtml(r.mot_cle)}</td><td>${typeChantierPill(r.type_chantier)}</td><td>${r.ordre}</td><td class="text-right"><button class="text-xs text-red-600" onclick="ecRegleTypeSupprimer('${r.id}')">🗑</button></td></tr>`).join('')||'<tr><td colspan="4" class="text-gray-400 text-center p-3">Aucune règle.</td></tr>'}
+    </tbody></table></div>
+    <div class="flex justify-between items-center mt-3"><span class="text-xs text-gray-400">Après modification, réappliquez aux mouvements existants (types saisis à la main conservés).</span><button class="btn btn-outline" onclick="ecRegleTypeReappliquer()">♻️ Réappliquer</button></div></div>`);
+}
+async function ecRegleTypeAjouter(){
+  const mot=document.getElementById('rtMot').value.trim(), type=document.getElementById('rtType').value, ordre=+document.getElementById('rtOrdre').value||50;
+  if(!mot||!type){ toast('Mot-clé et type requis.','error'); return; }
+  const {error}=await sb.from('caisse_regles_type').insert({mot_cle:mot,type_chantier:type,ordre});
+  if(error){ toast(error.code==='23505'?'Règle déjà existante pour ce mot-clé.':error.message,'error'); return; }
+  toast('Règle ajoutée.'); ecRegleTypeOuvrir();
+}
+async function ecRegleTypeSupprimer(id){
+  if(!confirm('Supprimer cette règle ?')) return;
+  const {error}=await sb.from('caisse_regles_type').delete().eq('id',id);
+  if(error){ toast(error.message,'error'); return; }
+  ecRegleTypeOuvrir();
+}
+async function ecRegleTypeReappliquer(){
+  if(!confirm('Réappliquer les règles à tous les mouvements de caisse (types saisis à la main conservés) ?')) return;
+  const {data,error}=await sb.rpc('caisse_reappliquer_types');
+  if(error){ toast(error.message,'error'); return; }
+  toast((data||0)+' mouvement(s) recalculé(s).'); closeModal(); ecTypesCaisse();
 }
 const ecCout=m=>-(+m.quantite||0)*(+(m.cmup_apres??m.prix_unitaire)||0);   // sortie = coût positif, retour = coût négatif
 function ecCalc(caisse,stock,devis){
@@ -4147,7 +4209,7 @@ function ecCalc(caisse,stock,devis){
     if(+m.quantite<0) a.sorti+=-m.quantite; else a.retour+=+m.quantite; a.cout+=c; });
   devis.filter(d=>d.statut!=='annule'&&par[d.projet_id]).forEach(d=>{ par[d.projet_id].devis+=+d.total||0; });
   const lignes=Object.values(par).map(l=>{ const p=R.projets.find(x=>x.id===l.id)||{}; return {...l,projet:p,code:p.code||'',libelle:p.libelle||'Chantier',etape:p.etape||'',client:chantierNomClient(p.client_id),cout:l.depenses+l.materiel}; })
-    .filter(l=>!E.etape||l.etape===E.etape).filter(l=>E.chantier||ecCorrespond(l,E.q)).sort((a,b)=>b.cout-a.cout);
+    .filter(l=>!E.etape||l.etape===E.etape).filter(l=>!E.type||(E.type==='_aucun'?!l.projet.type_chantier:l.projet.type_chantier===E.type)).filter(l=>E.chantier||ecCorrespond(l,E.q)).sort((a,b)=>b.cout-a.cout);
   const tot=lignes.reduce((t,l)=>({depenses:t.depenses+l.depenses,recettes:t.recettes+l.recettes,materiel:t.materiel+l.materiel,devis:t.devis+l.devis,cout:t.cout+l.cout}),{depenses:0,recettes:0,materiel:0,devis:0,cout:0});
   return {lignes,tot};
 }
@@ -4178,8 +4240,12 @@ function ecAfficher(){
   const ratio=l=>l.devis>0?Math.round(l.cout/l.devis*100)+' %':'—';
   let html=`<div class="text-xs text-gray-500 mb-2">${escapeHtml(ecPeriode())} · ${r.lignes.length} chantier(s) avec mouvements rattachés</div>
     <div class="grid sm:grid-cols-5 gap-3 mb-4">${kpi('Dépenses de caisse',r.tot.depenses,'text-red-600')}${kpi('Matériel sorti (CMUP)',r.tot.materiel)}${kpi('Coût direct suivi',r.tot.cout)}${kpi('Montant des devis',r.tot.devis)}${kpi('Encaissements (caisse)',r.tot.recettes,'text-emerald-600')}</div>
-    <div class="card p-0 overflow-x-auto mb-4"><table><thead><tr><th>Chantier</th><th>Client</th><th>Étape</th><th class="text-right">Dépenses caisse</th><th class="text-right">Matériel</th><th class="text-right">Coût direct</th><th class="text-right">Devis</th><th class="text-right">Coût / devis</th></tr></thead><tbody>
-    ${r.lignes.map(l=>`<tr class="cursor-pointer" onclick="window._ec.chantier='${l.id}';showPage('etat-chantiers')"><td><b>${escapeHtml(l.libelle)}</b><div class="text-xs text-gray-400">${escapeHtml(l.code)}</div></td><td>${escapeHtml(l.client)}</td><td class="text-xs">${escapeHtml(STATUT_PROJET[l.etape]?.label||'')}</td>
+    <h4 class="font-semibold text-sm mb-1">🛠️ Synthèse par type de chantier</h4>
+    <div class="card p-0 overflow-x-auto mb-4"><table><thead><tr><th>Type</th><th class="text-right">Chantiers</th><th class="text-right">Dépenses caisse</th><th class="text-right">Matériel</th><th class="text-right">Coût direct</th><th class="text-right">Devis</th><th class="text-right">Coût / devis</th></tr></thead><tbody>
+    ${[...Object.keys(TYPES_CHANTIER),''].map(t=>{ const L=r.lignes.filter(l=>(l.projet.type_chantier||'')===t); if(!L.length) return ''; const s=k=>L.reduce((a,l)=>a+l[k],0), dv=s('devis'); return `<tr class="cursor-pointer" onclick="window._ec.type='${t||'_aucun'}';showPage('etat-chantiers')"><td>${typeChantierPill(t)}</td><td class="text-right">${L.length}</td><td class="text-right">${money(s('depenses'))}</td><td class="text-right">${money(s('materiel'))}</td><td class="text-right font-semibold">${money(s('cout'))}</td><td class="text-right">${dv?money(dv):'—'}</td><td class="text-right">${dv>0?Math.round(s('cout')/dv*100)+' %':'—'}</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <div class="card p-0 overflow-x-auto mb-4"><table><thead><tr><th>Chantier</th><th>Type</th><th>Client</th><th>Étape</th><th class="text-right">Dépenses caisse</th><th class="text-right">Matériel</th><th class="text-right">Coût direct</th><th class="text-right">Devis</th><th class="text-right">Coût / devis</th></tr></thead><tbody>
+    ${r.lignes.map(l=>`<tr class="cursor-pointer" onclick="window._ec.chantier='${l.id}';showPage('etat-chantiers')"><td><b>${escapeHtml(l.libelle)}</b><div class="text-xs text-gray-400">${escapeHtml(l.code)}</div></td><td>${typeChantierPill(l.projet.type_chantier)}</td><td>${escapeHtml(l.client)}</td><td class="text-xs">${escapeHtml(STATUT_PROJET[l.etape]?.label||'')}</td>
       <td class="text-right">${money(l.depenses)}</td><td class="text-right">${money(l.materiel)}</td><td class="text-right font-semibold">${money(l.cout)}</td><td class="text-right">${l.devis?money(l.devis):'—'}</td><td class="text-right ${l.devis>0&&l.cout>l.devis?'text-red-600 font-semibold':''}">${ratio(l)}</td></tr>`).join('')||'<tr><td colspan="8" class="text-gray-400 text-center p-4">Aucun mouvement rattaché à un chantier sur cette période.</td></tr>'}
     </tbody></table></div>`;
   if(E.chantier){
@@ -16765,7 +16831,7 @@ const IDN_TYPES={
     cles:r=>{ const t=idnTel(r.telephone); return [t.length>=6?'t:'+t:'n:'+idnNorm((r.nom||'')+' '+(r.prenoms||''))]; },exemple:['TRAORE','Awa','Madame','','0505050505','','Abidjan','Marcory','Côte d\'Ivoire','','Facebook','','nouveau','']},
   fournisseurs:{lib:'🚚 Fournisseurs',table:'fournisseurs',creePar:true,cols:'id,nom',champs:[['nom','Nom *',['fournisseur','raison sociale','name'],{req:1}],['contact_principal','Contact',['contact principal','responsable']],['telephone','Téléphone',['tel','mobile','phone']],['email','E-mail',['mail']],...IDN_COMMUNS,['categorie','Catégorie',['type']],['adresse','Adresse',[]],['ncc','NCC',[]],['rccm','RCCM',[]]],
     cles:r=>['n:'+idnNorm(r.nom)],exemple:['PROFILS ALU CI','M. Diallo','0101010101','contact@alu.ci','Abidjan','Yopougon','Côte d\'Ivoire','Matériaux','Zone industrielle','','']},
-  projets:{lib:'🏗️ Chantiers',table:'projets',creePar:true,cols:'id,code,libelle',champs:[['libelle','Libellé *',['chantier','nom','nom chantier','designation','projet'],{req:1}],['client','Client (nom ou code) *',['nom client','code client'],{req:1}],['client_telephone','Téléphone client',['tel client','telephone du client','contact client','tel du client']],['code','Code',['n chantier','reference']],['date_debut','Date début',['debut','date de debut'],{date:1}],['date_fin','Date fin',['fin','date de fin','echeance'],{date:1}],['etape','Étape',['statut','etat']],['categorie','Catégorie',['type']],...IDN_COMMUNS,['responsable','Responsable',[]],['description','Description',['notes','commentaire']],['source','Source',[]]],
+  projets:{lib:'🏗️ Chantiers',table:'projets',creePar:true,cols:'id,code,libelle',champs:[['libelle','Libellé *',['chantier','nom','nom chantier','designation','projet'],{req:1}],['client','Client (nom ou code) *',['nom client','code client'],{req:1}],['client_telephone','Téléphone client',['tel client','telephone du client','contact client','tel du client']],['code','Code',['n chantier','reference']],['date_debut','Date début',['debut','date de debut'],{date:1}],['date_fin','Date fin',['fin','date de fin','echeance'],{date:1}],['etape','Étape',['statut','etat']],['categorie','Catégorie',[]],['type_chantier','Type de chantier (inox, alu, ferronnerie, volets roulants)',['type','type chantier','metier','famille']],...IDN_COMMUNS,['responsable','Responsable',[]],['description','Description',['notes','commentaire']],['source','Source',[]]],
     cles:r=>[...(r.code?['c:'+idnNorm(r.code)]:[]),'l:'+idnNorm(r.libelle)],exemple:['CHANTIER Mme KONE 2024','KONE Awa','0707070707','','2026-01-15','2026-03-30','en attente','Habitation','Abidjan','Cocody','Côte d\'Ivoire','','','']},
   produits:{lib:'🧩 Produits (ouvrages)',table:'produits',cols:'id,nom',champs:[['nom','Nom *',['produit','designation','libelle'],{req:1}],['unite','Unité',['unite de mesure','u']],['prix_vente','Prix de vente',['prix','pv','prix vente'],{num:1}],['cout_materiel','Coût matériel',['cout','cout materiel'],{num:1}],['famille','Famille',['categorie']],['alu_ml','Alu (ml)',[],{num:1}],['glass_m2','Verre (m²)',['vitrage'],{num:1}]],
     cles:r=>['n:'+idnNorm(r.nom)],exemple:['Fenêtre coulissante 2 vantaux','m2','85000','50000','Fenêtres & châssis','6','1.2']},
