@@ -3602,7 +3602,7 @@ async function renderProjetForm(el,opts={}){
 
 /* Matériel affecté à un chantier (fiche de suivi importée : table chantier_materiel) :
    cartes de synthèse, récapitulatif par fournisseur et tableau détaillé des lignes avec leurs montants. */
-const matEstPaye=m=>/^p[a-z]*ye/i.test(String(m.statut_paiement||''));
+const matEstPaye=m=>/^p[a-z]*ye/i.test(String(m.statut_paiement||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''));   // « Payé » (é) comme « PAYE »
 function matChantierHtml(rows,erreur,editable){
   if(erreur) return `<div class="text-sm text-gray-400 mb-4">Matériel du chantier indisponible : ${escapeHtml(erreur.message||String(erreur))}</div>`;
   const L=rows||[];
