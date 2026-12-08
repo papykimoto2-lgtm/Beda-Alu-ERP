@@ -10,7 +10,16 @@ alter table public.projets add constraint projets_type_chantier_check
   check (type_chantier is null or type_chantier in ('inox','alu','ferronnerie','volets_roulants'));
 create index if not exists idx_projets_type_chantier on public.projets (type_chantier);
 
--- Reprise de l'existant : déduction depuis le libellé (mots-clés), sinon laissé « Non typé » pour saisie
+-- Reprise de l'existant (1) : catégorie de la commande liée par n° de facture (ALU/INOX ambigu → ignoré)
+update public.projets p set type_chantier = x.t
+  from (select regexp_replace(n_facture,'\D','','g') k,
+               case upper(categorie) when 'ALU' then 'alu' when 'INOX' then 'inox' when 'FER' then 'ferronnerie'
+                 when 'FERR' then 'ferronnerie' when 'VOLET' then 'volets_roulants' end t
+        from public.commandes_chantier) x
+  where p.type_chantier is null and x.t is not null and coalesce(p.n_facture,'')<>''
+    and x.k = regexp_replace(p.n_facture,'\D','','g');
+
+-- Reprise de l'existant (2) : déduction depuis le libellé (mots-clés), sinon laissé « Non typé » pour saisie
 update public.projets set type_chantier = case
     when libelle ~* '(volets?\s*roulants?|\mVR\M)' then 'volets_roulants'
     when libelle ~* '(inox)' then 'inox'
