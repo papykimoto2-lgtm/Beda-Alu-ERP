@@ -4207,7 +4207,7 @@ async function renderEtatChantiers(el){
       <button class="btn btn-outline text-xs" onclick="window._ec={du:'',au:'',etape:'',type:'',chantier:'',q:''};showPage('etat-chantiers')">Réinitialiser</button>
     </div>
     <div class="flex flex-wrap justify-end gap-2 mb-3">
-      <button class="btn btn-outline" onclick="ecRegleTypeOuvrir()">⚙️ Règles de type (caisse)</button><button class="btn btn-outline" onclick="ecExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="ecImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="ecEnvoyer()">📤 WhatsApp / e-mail</button>
+      <button class="btn btn-outline" onclick="ecRegleTypeOuvrir()">⚙️ Règles de type (caisse)</button><button class="btn btn-outline" onclick="validRattOuvrir()">🔗 Valider les rattachements</button><button class="btn btn-outline" onclick="ecExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="ecImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="ecEnvoyer()">📤 WhatsApp / e-mail</button>
     </div>
     <div id="ecTypesCaisse" class="mb-4"></div>
     <div id="ecResultats" class="text-sm text-gray-400">Chargement…</div>`;
@@ -4242,6 +4242,41 @@ async function ecTypesCaisse(){
     </tbody><tfoot><tr><th colspan="3" class="text-right">Total</th><th class="text-right">${money(tot)}</th><th></th></tr></tfoot></table></div>
     <div class="text-xs text-gray-400 mt-1">Type = celui du chantier rattaché, sinon déduit d'un mot-clé du motif (⚙️ Règles de type).</div>`;
 }
+/* Validation manuelle des rattachements caisse → chantier incertains (proposés par caisse_propositions_incertaines) */
+window._vr={rows:[],total:0,off:0,ignores:new Set()};
+async function validRattOuvrir(off){
+  await chargerChantiersRef(true);
+  const V=window._vr; V.off=off||0;
+  const {data,error}=await sb.rpc('caisse_propositions_incertaines',{p_limit:30,p_offset:V.off});
+  if(error){ toast(error.message,'error'); return; }
+  V.rows=data||[]; V.total=V.rows[0]?.total||0;
+  openModal(`<h3 class="text-lg font-bold mb-1">🔗 Valider les rattachements incertains</h3>
+    <div class="text-xs text-gray-500 mb-2">${V.total} mouvement(s) de sortie dont le client est cité mais le chantier est incertain. Choisissez le chantier puis ✔, ou ignorez.</div>
+    <div class="overflow-x-auto" style="max-height:60vh"><table><thead><tr><th>Date</th><th>Motif</th><th class="text-right">Montant</th><th>Chantier</th><th></th></tr></thead><tbody>
+    ${V.rows.map(r=>`<tr id="vr_${r.mouvement_id}"><td class="text-xs whitespace-nowrap">${fmtDate(r.date_mouvement)}</td>
+      <td class="text-xs">${escapeHtml(r.motif||'')}<div class="text-[11px] text-violet-700">👤 ${escapeHtml(r.client_nom)} · ${r.nb_chantiers} chantier(s) · écart ${r.ecart_jours} j</div></td>
+      <td class="text-right text-red-600 whitespace-nowrap">− ${money(r.montant)}</td>
+      <td><select id="vrSel_${r.mouvement_id}" style="max-width:240px">${chantierOptionsHtml(r.client_id,r.projet_id).replace(/<option value="__nouveau__">.*?<\/option>/,'')}</select></td>
+      <td class="whitespace-nowrap"><button class="btn btn-outline text-xs" title="Rattacher" onclick="validRattAppliquer('${r.mouvement_id}')">✔</button> <button class="btn btn-outline text-xs" title="Ignorer" onclick="document.getElementById('vr_${r.mouvement_id}').remove()">✖</button></td></tr>`).join('')||'<tr><td colspan="5" class="text-center text-gray-400 p-3">Aucune proposition restante.</td></tr>'}
+    </tbody></table></div>
+    <div class="flex justify-between gap-2 mt-3"><button class="btn btn-outline" onclick="closeModal()">Fermer</button>
+      <span class="flex gap-2">${V.off>0?`<button class="btn btn-outline" onclick="validRattOuvrir(${Math.max(0,V.off-30)})">← Précédents</button>`:''}${V.off+30<V.total?`<button class="btn btn-outline" onclick="validRattOuvrir(${V.off+30})">Suivants →</button>`:''}
+      <button class="btn btn-primary" onclick="validRattToutes()">✔ Valider la page</button></span></div>`);
+}
+async function validRattAppliquer(id,silencieux){
+  const v=document.getElementById('vrSel_'+id)?.value; if(!v) { if(!silencieux) toast('Choisissez un chantier.','error'); return false; }
+  const {error}=await sb.from('caisse_mouvements').update({projet_id:v,projet_source:'manuel'}).eq('id',id).is('projet_id',null);
+  if(error){ toast(error.message,'error'); return false; }
+  document.getElementById('vr_'+id)?.remove(); if(!silencieux) toast('Mouvement rattaché.');
+  return true;
+}
+async function validRattToutes(){
+  const ids=[...document.querySelectorAll('[id^="vr_"]')].map(e=>e.id.slice(3));
+  if(!ids.length||!confirm('Rattacher '+ids.length+' mouvement(s) au chantier affiché ?')) return;
+  let n=0; for(const id of ids){ if(await validRattAppliquer(id,true)) n++; }
+  toast(n+' mouvement(s) rattaché(s).');
+}
+
 async function ecRegleTypeOuvrir(){
   const {data,error}=await sb.from('caisse_regles_type').select('*').order('ordre').order('mot_cle');
   if(error){ toast(error.message+' (exécuter sql/caisse_type_chantier.sql)','error'); return; }
