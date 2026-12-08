@@ -3310,8 +3310,9 @@ async function renderProjets(el,filterEtape){
   refreshProjetsBadges();
   el.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
-      <div class="text-sm text-gray-500">${data.length} projet(s)</div>
-      <div class="flex items-center gap-2">
+      <div class="text-sm text-gray-500" id="projetsCompte">${data.length} projet(s)</div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="projetsFiltreType" class="text-sm" onchange="window._projetsFiltreType=this.value;renderProjetsBody()" title="Filtrer par type de chantier">${typeChantierOptions(window._projetsFiltreType||'','🛠️ Tous les types').replace('</select>','')}<option value="_aucun" ${window._projetsFiltreType==='_aucun'?'selected':''}>Non typé</option></select>
         ${listViewToggleHtml('projets','renderProjetsBody')}
         <button class="btn btn-outline" onclick="typageOuvrir()">🛠️ Typer les chantiers</button>
         <button class="btn btn-primary" onclick="window._editId=null;showPage('projets-add')">+ Ajouter un chantier</button>
@@ -3373,7 +3374,9 @@ async function typageAppliquerSuggestions(){
   toast((data||0)+' chantier(s) typé(s).'); window._typage.onglet='auto'; typageOuvrir();
 }
 function renderProjetsBody(){
-  const data=window._projetsListCache||[];
+  const ft=window._projetsFiltreType||'';
+  const data=(window._projetsListCache||[]).filter(p=>!ft||(ft==='_aucun'?!p.type_chantier:p.type_chantier===ft));
+  const cpt=document.getElementById('projetsCompte'); if(cpt) cpt.textContent=`${data.length} projet(s)`+(ft?` sur ${(window._projetsListCache||[]).length}`:'');
   const host=document.getElementById('projetsList'); if(!host) return;
   const etapeSelect=p=>`<select onchange="updateProjetEtape('${p.id}',this.value)" class="text-xs">${Object.entries(STATUT_PROJET).map(([k,v])=>`<option value="${k}" ${k===p.etape?'selected':''}>${v.label}</option>`).join('')}</select>`;
   const actionsHtml=p=>`<div class="dropdown">
