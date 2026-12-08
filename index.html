@@ -3932,8 +3932,8 @@ function matDetailFrs(fournisseur){
   const cle=frsCle(fournisseur), norm=t=>String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z ]/g,'');
   const mv=cle.length>=4?(window._suiviCaisse||[]).filter(m=>m.type==='sortie'&&norm(m.motif).includes(cle)).sort((a,b)=>String(a.date_mouvement).localeCompare(String(b.date_mouvement))):[];
   const L=(window._matLignes||[]).filter(m=>(m.fournisseur||'Non renseigné').trim()===fournisseur||(!m.fournisseur&&fournisseur==='Non renseigné')).sort((a,b)=>(a.ordre||0)-(b.ordre||0));
-  const pool=mv.map(m=>({num:m.numero||'—',rest:+m.montant||0}));
-  const rows=L.map(m=>{ let b=+m.montant||0; const parts=[]; for(const x of pool){ if(b<=0) break; const t=Math.min(x.rest,b); if(t>0){ x.rest-=t; b-=t; parts.push(x.num+' · '+money(t)); } } return {m,parts,manque:b}; });
+  const pool=mv.map(m=>({num:m.numero||'—',d:m.date_mouvement,rest:+m.montant||0}));
+  const rows=L.map(m=>{ let b=+m.montant||0; const parts=[]; for(const x of pool){ if(b<=0) break; const t=Math.min(x.rest,b); if(t>0){ x.rest-=t; b-=t; parts.push(x.num+' · '+fmtDate(x.d)+' · '+money(t)); } } return {m,parts,manque:b}; });
   const tot=L.reduce((t,m)=>t+(+m.montant||0),0), paye=L.filter(matEstPaye).reduce((t,m)=>t+(+m.montant||0),0), caisse=mv.reduce((t,m)=>t+(+m.montant||0),0);
   const ecart=caisse-paye;
   openModal(`<div class="p-5 grid gap-3" style="min-width:320px;max-width:760px"><h3 class="font-bold">📋 Règlement — ${escapeHtml(fournisseur)}</h3>
@@ -3955,30 +3955,32 @@ function matRapprocherCaisse(projetId,fournisseur){
   const deja=L.filter(matEstPaye).reduce((t,m)=>t+(+m.montant||0),0);
   const caisse=mv.reduce((t,m)=>t+(+m.montant||0),0);
   const pool=mv.map(m=>({num:m.numero||'—',date:m.date_mouvement,motif:m.motif,rest:+m.montant||0}));
-  const prend=(montant)=>{ const parts=[]; let b=montant; for(const x of pool){ if(b<=0) break; const t=Math.min(x.rest,b); if(t>0){ x.rest-=t; b-=t; parts.push({num:x.num,t}); } } return {parts,manque:b}; };
+  const prend=(montant)=>{ const parts=[]; let b=montant; for(const x of pool){ if(b<=0) break; const t=Math.min(x.rest,b); if(t>0){ x.rest-=t; b-=t; parts.push({num:x.num,t,date:x.date}); } } return {parts,manque:b}; };
   prend(deja);   // les lignes déjà payées ont consommé les premières sorties
   const aPayer=[], detail=[]; let cum=0, bloque=false;
   L.filter(m=>!matEstPaye(m)&&!/^Demande\s/i.test(m.statut_paiement||'')).sort((a,b)=>(a.ordre||0)-(b.ordre||0)).forEach(m=>{
     const x=+m.montant||0, dispo=pool.reduce((t,y)=>t+y.rest,0);
-    if(!bloque&&x<=dispo){ const r=prend(x); cum+=x; aPayer.push(m); detail.push({m,parts:r.parts,ok:true}); }
+    if(!bloque&&x<=dispo){ const r=prend(x); cum+=x; aPayer.push(m); detail.push({m,parts:r.parts,ok:true,date:String(r.parts[r.parts.length-1]?.date||'').slice(0,10)||null}); }
     else { bloque=true; detail.push({m,parts:[],ok:false}); }
   });
   const reste=detail.filter(d=>!d.ok).reduce((t,d)=>t+(+d.m.montant||0),0);
   const dateP=mv.map(m=>String(m.date_mouvement).slice(0,10)).sort().pop();
-  window._matRapp={projetId,ids:aPayer.map(m=>m.id),date:dateP};
+  window._matRapp={projetId,ids:aPayer.map(m=>m.id),date:dateP,items:detail.filter(d=>d.ok).map(d=>({id:d.m.id,date:d.date||dateP}))};
   openModal(`<div class="p-5 grid gap-3" style="min-width:320px;max-width:680px"><h3 class="font-bold">🔗 Rapprocher ${escapeHtml(fournisseur)} avec la caisse</h3>
     <div class="text-xs font-semibold">Sorties de caisse citant ce fournisseur</div>
     <table class="text-xs"><thead><tr><th>Date</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th></tr></thead><tbody>${mv.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.numero||'')}</td><td>${escapeHtml(m.motif||'')}</td><td class="text-right">${money(m.montant)}</td></tr>`).join('')||'<tr><td colspan="4" class="text-gray-400">Aucune sortie de caisse de ce chantier ne cite ce fournisseur.</td></tr>'}</tbody></table>
     <div class="text-sm">Total sorties : <b>${money(caisse)}</b> · déjà utilisé par les lignes déjà payées : <b>${money(deja)}</b> · disponible : <b>${money(Math.max(0,caisse-deja))}</b></div>
     <div class="text-xs font-semibold">Quelle sortie couvre quelle ligne (dans l'ordre des lignes)</div>
-    <table class="text-xs"><thead><tr><th>Ligne</th><th class="text-right">Montant</th><th>Couverte par</th></tr></thead><tbody>${detail.map(d=>`<tr><td>${escapeHtml(d.m.designation||'')}</td><td class="text-right">${money(d.m.montant)}</td><td>${d.ok?d.parts.map(p=>`<span class="pill" style="color:#059669;border-color:#059669">${escapeHtml(p.num)} · ${money(p.t)}</span>`).join(' '):'<span class="text-amber-700">non couverte</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="text-gray-400">Aucune ligne impayée.</td></tr>'}</tbody></table>
+    <table class="text-xs"><thead><tr><th>Ligne</th><th class="text-right">Montant</th><th>Couverte par</th></tr></thead><tbody>${detail.map(d=>`<tr><td>${escapeHtml(d.m.designation||'')}</td><td class="text-right">${money(d.m.montant)}</td><td>${d.ok?d.parts.map(p=>`<span class="pill" style="color:#059669;border-color:#059669">${escapeHtml(p.num)} · ${fmtDate(p.date)} · ${money(p.t)}</span>`).join(' '):'<span class="text-amber-700">non couverte</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="text-gray-400">Aucune ligne impayée.</td></tr>'}</tbody></table>
     <div class="text-sm">${aPayer.length?`<b>${aPayer.length}</b> ligne(s) seront marquées « Payé » (${money(cum)}).`:'Aucune ligne ne peut être soldée.'}</div>
     ${reste>0?`<div class="text-xs text-amber-700">Reste non couvert : ${money(reste)} (lignes laissées « à payer »).</div>`:''}
     <div class="flex justify-end gap-2"><button class="btn btn-outline" onclick="closeModal()">Annuler</button>${aPayer.length?'<button class="btn btn-primary" onclick="matRapprocherGo()">Marquer payées</button>':''}</div></div>`);
 }
 async function matRapprocherGo(){
   const R=window._matRapp; if(!R||!R.ids.length) return;
-  await matMarquerRegle(R.ids,'Payé',R.date); closeModal(); toast(R.ids.length+' ligne(s) marquée(s) payée(s).'); renderSuiviChantier(R.projetId);
+  const parDate={}; (R.items||R.ids.map(id=>({id,date:R.date}))).forEach(i=>{ (parDate[i.date||'']=parDate[i.date||'']||[]).push(i.id); });
+  for(const d of Object.keys(parDate)) await matMarquerRegle(parDate[d],'Payé',d||null);
+  closeModal(); toast(R.ids.length+' ligne(s) marquée(s) payée(s).'); renderSuiviChantier(R.projetId);
 }
 async function matMarquerRegle(ids,statut,date){
   if(!ids.length) return;
