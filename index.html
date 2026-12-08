@@ -3313,11 +3313,64 @@ async function renderProjets(el,filterEtape){
       <div class="text-sm text-gray-500">${data.length} projet(s)</div>
       <div class="flex items-center gap-2">
         ${listViewToggleHtml('projets','renderProjetsBody')}
+        <button class="btn btn-outline" onclick="typageOuvrir()">🛠️ Typer les chantiers</button>
         <button class="btn btn-primary" onclick="window._editId=null;showPage('projets-add')">+ Ajouter un chantier</button>
       </div>
     </div>
     <div id="projetsList"></div>`;
   renderProjetsBody();
+}
+/* Typage en masse : types posés automatiquement (sql/type_chantier_auto.sql) à vérifier, et chantiers restant à typer */
+window._typage=window._typage||{onglet:'auto'};
+async function typageOuvrir(){
+  openModal('<div class="p-6 text-sm text-gray-400">Chargement…</div>');
+  const [{data:L,error},{data:prop}]=await Promise.all([
+    sb.from('projets').select('id,code,libelle,type_chantier,type_source,client_id,clients(nom,prenoms)').or('type_source.eq.auto,type_chantier.is.null').order('created_at',{ascending:false}).limit(1500),
+    sb.rpc('projets_proposer_types')]);
+  if(error){ openModal(`<div class="p-5 text-sm text-red-600">${escapeHtml(error.message)} (exécuter sql/type_chantier_auto.sql)</div>`); return; }
+  const ids=(L||[]).map(x=>x.id), mat={};
+  for(let i=0;i<ids.length;i+=200){
+    const {data}=await sb.from('chantier_materiel').select('projet_id,designation').in('projet_id',ids.slice(i,i+200)).order('ordre');
+    (data||[]).forEach(m=>{ (mat[m.projet_id]=mat[m.projet_id]||[]).length<3&&mat[m.projet_id].push(m.designation); });
+  }
+  window._typage={...window._typage,L:L||[],mat,prop:Object.fromEntries((prop||[]).map(x=>[x.projet_id,x]))};
+  typageAfficher();
+}
+function typageAfficher(){
+  const T=window._typage, auto=T.L.filter(x=>x.type_source==='auto'), sans=T.L.filter(x=>!x.type_chantier);
+  const liste=T.onglet==='auto'?auto:sans;
+  const ligne=x=>{ const sug=!x.type_chantier?T.prop[x.id]:null;
+    return `<tr><td class="text-xs whitespace-nowrap">${escapeHtml(x.code||'')}</td><td class="text-sm">${escapeHtml(x.libelle||'')}<div class="text-[11px] text-gray-400">${escapeHtml(x.clients?[x.clients.nom,x.clients.prenoms].filter(Boolean).join(' '):'')}</div></td>
+      <td class="text-[11px] text-gray-500" style="max-width:220px">${(T.mat[x.id]||[]).map(escapeHtml).join(' · ')||'—'}</td>
+      <td><select class="text-xs" onchange="typageChoisir('${x.id}',this.value)">${typeChantierOptions(x.type_chantier||'', '—')}</select>${sug?`<div class="text-[11px] text-gray-400">Suggestion : ${escapeHtml(typeChantierLib(sug.type_propose))}</div>`:''}</td></tr>`; };
+  openModal(`<div class="p-5" style="min-width:320px;max-width:900px">
+    <div class="flex justify-between items-center mb-2"><h3 class="font-bold">🛠️ Typer les chantiers</h3><button class="btn btn-outline text-xs" onclick="closeModal();showPage('projets')">✕</button></div>
+    <p class="text-xs text-gray-500 mb-3">Le type est déduit du matériel et des dépenses de caisse du chantier (fiabilité ≈ 90 %). Corrigez les erreurs, puis validez le reste en un clic.</p>
+    <div class="flex flex-wrap gap-2 mb-3">
+      <button class="btn ${T.onglet==='auto'?'btn-primary':'btn-outline'} text-xs" onclick="window._typage.onglet='auto';typageAfficher()">Typés automatiquement — à vérifier (${auto.length})</button>
+      <button class="btn ${T.onglet==='sans'?'btn-primary':'btn-outline'} text-xs" onclick="window._typage.onglet='sans';typageAfficher()">Non typés (${sans.length})</button>
+      <span class="flex-1"></span>
+      ${T.onglet==='auto'?`<button class="btn btn-primary text-xs" onclick="typageValiderTout()" ${auto.length?'':'disabled'}>✔ Tout valider (${auto.length})</button>`:`<button class="btn btn-outline text-xs" onclick="typageAppliquerSuggestions()" ${sans.length?'':'disabled'}>⚡ Appliquer les suggestions</button>`}
+    </div>
+    <div class="card overflow-x-auto" style="max-height:55vh;overflow-y:auto"><table><thead><tr><th>Code</th><th>Chantier</th><th>Matériel</th><th>Type</th></tr></thead><tbody>
+    ${liste.slice(0,300).map(ligne).join('')||'<tr><td colspan="4" class="text-center text-gray-400 p-4">Rien à traiter.</td></tr>'}</tbody></table></div>
+    ${liste.length>300?`<div class="text-xs text-gray-400 mt-1">300 premiers affichés sur ${liste.length} : traitez-les, puis rouvrez.</div>`:''}</div>`);
+}
+async function typageChoisir(id,type){
+  const {error}=await sb.from('projets').update({type_chantier:type||null}).eq('id',id);
+  if(error){ toast(error.message,'error'); return; }
+  const x=window._typage.L.find(y=>y.id===id); if(x){ x.type_chantier=type||null; x.type_source=type?'manuel':null; }
+  toast(type?'Type enregistré.':'Type retiré.');
+}
+async function typageValiderTout(){
+  if(!confirm('Valider tous les types posés automatiquement ?')) return;
+  const {data,error}=await sb.rpc('projets_valider_types_auto'); if(error){ toast(error.message,'error'); return; }
+  toast((data||0)+' chantier(s) validé(s).'); typageOuvrir();
+}
+async function typageAppliquerSuggestions(){
+  if(!confirm('Appliquer la suggestion à tous les chantiers non typés ? (ils passent dans « à vérifier »)')) return;
+  const {data,error}=await sb.rpc('projets_typer_auto',{p_marge:0}); if(error){ toast(error.message,'error'); return; }
+  toast((data||0)+' chantier(s) typé(s).'); window._typage.onglet='auto'; typageOuvrir();
 }
 function renderProjetsBody(){
   const data=window._projetsListCache||[];
