@@ -449,7 +449,8 @@ create table if not exists public.projets (
   created_by uuid,
   etape text default 'en_attente'::text not null,
   latitude numeric,
-  longitude numeric
+  longitude numeric,
+  type_chantier text check (type_chantier in ('inox','alu','ferronnerie','volets_roulants'))
 );
 create table if not exists public.prospects (
   id uuid default gen_random_uuid() not null,
