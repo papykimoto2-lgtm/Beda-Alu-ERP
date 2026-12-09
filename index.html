@@ -11718,7 +11718,7 @@ function validerSelection(){
    filtres.page (0…) + filtres.taille → une page (le total est dans window._comptaTotalEcritures) ; sinon tout, par blocs de 1000. */
 async function comptaChargerEcritures(filtres){
   filtres=filtres||{};
-  const mk=()=>{ let q=sb.from('compta_ecritures').select('*, compta_lignes(*)',filtres.page!=null?{count:'exact'}:undefined).eq('exercice_annee',window._compta.annee).order('date_ecriture',{ascending:false}).order('ref',{ascending:false});
+  const mk=()=>{ let q=sb.from('compta_ecritures').select('*, compta_lignes(*)',{count:'exact'}).eq('exercice_annee',window._compta.annee).order('date_ecriture',{ascending:false}).order('ref',{ascending:false});
     if(filtres.journal) q=q.eq('journal_code',filtres.journal);
     if(filtres.brouillon) q=q.is('valide_le',null);
     return q; };
@@ -11727,12 +11727,12 @@ async function comptaChargerEcritures(filtres){
     if(error){ toast(error.message,'error'); return []; }
     window._comptaTotalEcritures=count||0; return data||[];
   }
-  const tout=[]; for(let d=0;;d+=1000){
-    const {data,error}=await mk().range(d,d+999);
-    if(error){ toast(error.message,'error'); return tout; }
-    tout.push(...(data||[])); if(!data||data.length<1000) break;
-  }
-  return tout;
+  const p0=await mk().range(0,999);
+  if(p0.error){ toast(p0.error.message,'error'); return []; }
+  const nb=Math.min(40,Math.ceil((p0.count||0)/1000)); if(nb<=1) return p0.data||[];
+  const reste=await Promise.all(Array.from({length:nb-1},(_,i)=>mk().range((i+1)*1000,(i+1)*1000+999)));
+  const err=reste.find(r=>r.error); if(err) toast(err.error.message,'error');
+  return [...(p0.data||[]),...reste.flatMap(r=>r.data||[])];
 }
 async function comptaRenderJournal(host){
   const C=window._compta, TAILLE=100; C.pageJournal=C.pageJournal||0;
@@ -11883,13 +11883,11 @@ async function comptaMouvementsParCompte(){
 /* Cumul d'un compte et de tout son sous-arbre (par préfixe) */
 function pcCumul(mvt,code){ let d=0,c=0,n=0; for(const k in mvt){ if(k.startsWith(code)){ d+=mvt[k].debit; c+=mvt[k].credit; n+=mvt[k].n; } } return {debit:d,credit:c,n}; }
 async function comptaRenderPlanComptable(host){
-  await comptaChargerReferentiel(true);
+  await comptaChargerReferentiel();
   const C=window._compta, A=pcArbre(), f=C.pcFiltre=C.pcFiltre||{q:'',classe:'',soldes:false};
-  const mvt=f.soldes?await comptaMouvementsParCompte():null;
   const q=f.q.trim().toLowerCase(), recherche=!!(q||f.classe);
-  const {data:usages}=await sb.rpc('compta_comptes_utilises');
+  const [mvt,{data:usages},{data:caisses}]=await Promise.all([f.soldes?comptaMouvementsParCompte():null,sb.rpc('compta_comptes_utilises'),sb.from('caisses').select('nom,compte_code')]);
   const utilises=new Set((usages||[]).map(u=>u.code));
-  const {data:caisses}=await sb.from('caisses').select('nom,compte_code');
   // Audit : regroupements déjà mouvementés ou utilisés par un réglage (les écritures automatiques échoueraient)
   const defauts=COMPTES_DEFAUT_CLES.map(d=>({cle:d.cle,lib:d.label,code:requireCompteDefaut(d.cle)}));
   const alertes=[];
@@ -12336,15 +12334,18 @@ async function tiersExtraitEnvoyer(){
 /* ---------- Balance auxiliaire (Comptabilité → Contrôle → Comptes tiers) ---------- */
 async function tiersBalanceCalc(){
   const C=window._compta, f=C.tiersFiltre, T=TIERS_T[f.type];
-  const [{data:tiers,error},ecritures]=await Promise.all([sb.from(T.table).select('*').order('nom').limit(20000),comptaChargerEcritures({})]);
+  const coll=requireCompteDefaut(T.cle);
+  const {data:tiers,error}=await sb.from(T.table).select('*').order('nom').limit(20000);
   if(error) throw error;
   const parCompte={}, ids=new Set((tiers||[]).map(t=>t.id)); (tiers||[]).forEach(t=>{ if(t.compte_code&&!parCompte[t.compte_code]) parCompte[t.compte_code]=t.id; });
-  const coll=requireCompteDefaut(T.cle), agg={}, non={debit:0,credit:0,n:0};
-  ecritures.filter(ecrEstValidee).filter(e=>!f.au||e.date_ecriture<=f.au).forEach(e=>(e.compta_lignes||[]).forEach(l=>{
-    let id=parCompte[l.compte_code]; if(!id&&l.tiers_type===f.type&&l.tiers_id) id=l.tiers_id;
-    const x=id&&ids.has(id)?(agg[id]=agg[id]||{debit:0,credit:0,n:0}):((id||(coll&&l.compte_code.startsWith(coll)))?non:null);
-    if(!x) return; x[l.sens==='D'?'debit':'credit']+=+l.montant||0; x.n++;
-  }));
+  const {data:grp,error:eg}=await sb.rpc('compta_balance_tiers',{p_annee:C.annee,p_type:f.type,p_coll:coll||'',p_comptes:Object.keys(parCompte),p_au:f.au||null});
+  if(eg) throw eg;
+  const agg={}, non={debit:0,credit:0,n:0};
+  (grp||[]).forEach(r=>{
+    let id=parCompte[r.compte_code]; if(!id&&r.tiers_id) id=r.tiers_id;
+    const x=id&&ids.has(id)?(agg[id]=agg[id]||{debit:0,credit:0,n:0}):((id||(coll&&r.compte_code.startsWith(coll)))?non:null);
+    if(!x) return; x.debit+=+r.debit||0; x.credit+=+r.credit||0; x.n+=+r.n||0;
+  });
   const q=idnNorm(f.q||'');
   const lignes=(tiers||[]).map(t=>({t,...(agg[t.id]||{debit:0,credit:0,n:0})})).map(r=>({...r,solde:r.debit-r.credit}))
     .filter(r=>(!f.mouvementes||r.n>0)&&(!f.nonSoldes||Math.abs(r.solde)>=0.5)&&(!q||idnNorm([T.nom(r.t),r.t.code,r.t.compte_code,r.t.telephone].join(' ')).includes(q)));
@@ -12412,7 +12413,7 @@ async function comptaRenderGrandLivre(host){
   const C=window._compta, compteSel=C.grandLivreCompte||'';
   const inclure=C.glSous!==false;
   // Grand livre officiel : seules les écritures validées (visées) sont définitives et y figurent.
-  const lignes=[];
+  const alertP=comptaBrouillonsAlerteHtml(), lignes=[];
   if(compteSel) for(let d=0;;d+=1000){
     const {data,error}=await sb.rpc('compta_grand_livre',{p_annee:C.annee,p_compte:compteSel,p_sous:inclure}).range(d,d+999);
     if(error){ toast(error.message,'error'); break; }
@@ -12422,7 +12423,7 @@ async function comptaRenderGrandLivre(host){
   let solde=0; const rows=lignes.map(l=>{ solde+=(l.sens==='D'?1:-1)*(+l.montant||0); return {...l,solde}; });
   const totD=lignes.filter(l=>l.sens==='D').reduce((s,l)=>s+(+l.montant||0),0), totC=lignes.filter(l=>l.sens==='C').reduce((s,l)=>s+(+l.montant||0),0);
   const grp=compteSel&&compteEstRegroupement(compteSel);
-  host.innerHTML=`${await comptaBrouillonsAlerteHtml()}
+  host.innerHTML=`${await alertP}
     <div class="flex flex-wrap gap-2 items-center mb-3">
       <select onchange="window._compta.grandLivreCompte=this.value;comptaRenderCycleView()" style="min-width:320px"><option value="">— Choisir un compte ou un regroupement —</option>${compteOptionsHtml(compteSel,{groupes:true})}</select>
       <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" ${inclure?'checked':''} onchange="window._compta.glSous=this.checked;comptaRenderCycleView()" style="width:15px;height:15px"> Inclure les sous-comptes${compteSel?` (${escapeHtml(compteSel)}…)`:''}</label>
@@ -12450,7 +12451,7 @@ async function comptaBrouillonsAlerteHtml(){
 }
 async function comptaRenderBalance(host){
   const C=window._compta, niv=C.balNiveau||'detail';
-  const bal=await comptaCalculerBalance(), A=pcArbre();
+  const [bal,alerte]=await Promise.all([comptaCalculerBalance(),comptaBrouillonsAlerteHtml()]), A=pcArbre();
   const totD=bal.reduce((s,b)=>s+b.debit,0), totC=bal.reduce((s,b)=>s+b.credit,0);
   // Nœuds à afficher : ancêtres des comptes mouvementés (selon le niveau)
   const noeuds={};
@@ -12468,7 +12469,7 @@ async function comptaRenderBalance(host){
     const d=(A.prof[k]||0);
     return `<tr class="${grp?'font-semibold text-indigo-900':''}"><td style="padding-left:${10+d*16}px" class="whitespace-nowrap">${escapeHtml(k)}</td><td>${escapeHtml(c?.libelle||'⚠️ Compte hors plan')}</td><td class="text-right">${money(n.debit)}</td><td class="text-right">${money(n.credit)}</td><td class="text-right">${sd(n)?money(sd(n)):''}</td><td class="text-right">${sc(n)?money(sc(n)):''}</td></tr>`;
   }).join('');
-  host.innerHTML=`${await comptaBrouillonsAlerteHtml()}
+  host.innerHTML=`${alerte}
     <div class="flex flex-wrap gap-2 items-center justify-between mb-3">
       <div class="text-sm text-gray-500">Balance générale ${C.annee} — sous-totaux par classe, compte principal et divisionnaire.</div>
       <div class="flex rounded-lg border overflow-hidden text-xs">${[['2','Comptes principaux'],['3','Divisionnaires'],['detail','Détail']].map(([v,l])=>`<button class="px-3 py-1.5 font-semibold ${niv===v?'bg-indigo-600 text-white':''}" onclick="window._compta.balNiveau='${v}';comptaRenderCycleView()">${l}</button>`).join('')}</div>
@@ -12589,17 +12590,17 @@ const SYSCO_RESULTAT=[['TA','Ventes de marchandises (701)'],['RA','Achats de mar
   ['XG','RÉSULTAT DES ACTIVITÉS ORDINAIRES','s'],['TN','Produits des cessions d’immobilisations (82)'],['TO','Autres produits HAO (84, 86, 88)'],['RO','Valeurs comptables des cessions (81)'],['RP','Autres charges HAO (83, 85)'],['XH','RÉSULTAT HORS ACTIVITÉS ORDINAIRES','s'],
   ['RQ','Participation des travailleurs (87)'],['RS','Impôts sur le résultat (89)'],['XI','RÉSULTAT NET','s']];
 async function comptaRenderBilan(host){
-  const bal=await comptaCalculerBalance(), {B}=syscoCalculs(bal); window._syscoBal=bal;
+  const [bal,alerte]=await Promise.all([comptaCalculerBalance(),comptaBrouillonsAlerteHtml()]), {B}=syscoCalculs(bal); window._syscoBal=bal;
   const ecart=B.BZ-B.DZ;
   window._syscoEtat={titre:'BILAN',html:()=>`<div class="grid md:grid-cols-2 gap-4">${syscoTable('ACTIF',SYSCO_BILAN_ACTIF,B,'#1e3a8a')}${syscoTable('PASSIF',SYSCO_BILAN_PASSIF,B,'#7c2d12')}</div>`};
-  host.innerHTML=`${await comptaBrouillonsAlerteHtml()}<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><div><h3 class="font-bold">Bilan SYSCOHADA révisé — exercice ${window._compta.annee}</h3><p class="text-xs text-gray-500">Système normal. Les comptes de tiers et de trésorerie sont classés à l’actif ou au passif selon le sens de leur solde ; le résultat de l’exercice non clôturé est calculé à partir des classes 6, 7 et 8.</p></div><button class="btn btn-outline btn-sm" onclick="comptaImprimerEtat()">🖨 Imprimer</button></div>
+  host.innerHTML=`${alerte}<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><div><h3 class="font-bold">Bilan SYSCOHADA révisé — exercice ${window._compta.annee}</h3><p class="text-xs text-gray-500">Système normal. Les comptes de tiers et de trésorerie sont classés à l’actif ou au passif selon le sens de leur solde ; le résultat de l’exercice non clôturé est calculé à partir des classes 6, 7 et 8.</p></div><button class="btn btn-outline btn-sm" onclick="comptaImprimerEtat()">🖨 Imprimer</button></div>
     ${window._syscoEtat.html()}
     <div class="mt-3 text-center text-sm font-semibold ${Math.abs(ecart)<1?'text-emerald-600':'text-red-600'}">${Math.abs(ecart)<1?'✔ Bilan équilibré (Actif = Passif)':'✕ Écart actif − passif : '+money(ecart)+' — vérifiez les écritures non équilibrées ou les comptes hors plan'}</div>`;
 }
 async function comptaRenderCompteResultat(host){
-  const bal=await comptaCalculerBalance(), {R}=syscoCalculs(bal); window._syscoBal=bal;
+  const [bal,alerte]=await Promise.all([comptaCalculerBalance(),comptaBrouillonsAlerteHtml()]), {R}=syscoCalculs(bal); window._syscoBal=bal;
   window._syscoEtat={titre:'COMPTE DE RÉSULTAT',html:()=>syscoTable('COMPTE DE RÉSULTAT — en FCFA',SYSCO_RESULTAT,R,'#065f46')};
-  host.innerHTML=`${await comptaBrouillonsAlerteHtml()}<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><div><h3 class="font-bold">Compte de résultat SYSCOHADA révisé — exercice ${window._compta.annee}</h3><p class="text-xs text-gray-500">Présentation en liste avec les soldes significatifs de gestion (marge commerciale, valeur ajoutée, EBE, résultats d’exploitation, financier, HAO et net).</p></div><button class="btn btn-outline btn-sm" onclick="comptaImprimerEtat()">🖨 Imprimer</button></div>
+  host.innerHTML=`${alerte}<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><div><h3 class="font-bold">Compte de résultat SYSCOHADA révisé — exercice ${window._compta.annee}</h3><p class="text-xs text-gray-500">Présentation en liste avec les soldes significatifs de gestion (marge commerciale, valeur ajoutée, EBE, résultats d’exploitation, financier, HAO et net).</p></div><button class="btn btn-outline btn-sm" onclick="comptaImprimerEtat()">🖨 Imprimer</button></div>
     <div class="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-4">${window._syscoEtat.html()}
       <div class="space-y-2">${Math.abs(R._ecart)>=1?`<div class="card p-3 border-amber-300 bg-amber-50 text-xs text-amber-800">⚠ ${money(R._ecart)} proviennent de comptes 6/7/8 hors des rubriques SYSCOHADA (compte créé hors nomenclature) : ils sont inclus dans le résultat net.</div>`:''}${[['XB',"Chiffre d'affaires"],['XC','Valeur ajoutée'],['XD','EBE'],['XE',"Résultat d'exploitation"],['XI','Résultat net']].map(([k,l])=>`<div class="card p-3"><div class="text-xs text-gray-400">${l}</div><div class="text-lg font-black ${R[k]<0?'text-red-600':''}">${money(R[k])}</div></div>`).join('')}</div></div>`;
 }
