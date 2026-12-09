@@ -12466,6 +12466,42 @@ async function ventesImportExecuter(){
   window._vimp=null; closeModal(); toast(`${data.importees} vente(s) importée(s) — CA HT ${money(data.ca_ht)}`,'success');
   if(typeof comptaRenderCycleView==='function') comptaRenderCycleView();
 }
+/* ---------- Tableau de bord comptable : indicateurs de synthèse de l'exercice (balance des écritures validées) ---------- */
+async function comptaRenderDashboard(host){
+  const C=window._compta, an=C.annee;
+  try{
+    await comptaChargerReferentiel();
+    const [{data:bal,error:e1},{data:nb},{data:ctl},{data:dep}]=await Promise.all([
+      sb.rpc('compta_balance',{p_annee:an,p_valides:true}),
+      sb.rpc('compta_brouillons_nb',{p_annee:an}),
+      sb.rpc('compta_controles',{p_annee:an}),
+      sb.from('v_depenses_chantier').select('materiel_engage,materiel_paye,materiel_reste,decaisse_caisse,marche')]);
+    if(e1) throw e1;
+    const L=bal||[], sd=(pre,sens)=>L.filter(x=>pre.some(p=>x.code.startsWith(p))).reduce((t,x)=>t+(sens==='D'?(+x.debit-+x.credit):(+x.credit-+x.debit)),0);
+    const caisse=sd(['571'],'D'), banque=sd(['521'],'D'), mm=sd(['552'],'D');
+    const clients=sd(['411'],'D'), fourn=sd(['401'],'C');
+    const produits=sd(['7'],'C'), charges=sd(['6'],'D'), resultat=produits-charges;
+    const attente=sd(['471'],'D'), virements=sd(['585'],'D');
+    const bloquants=((ctl&&ctl.synthese)||[]).filter(c=>c.gravite==='bloquant'&&c.nb>0);
+    const D=(dep||[]).reduce((t,r)=>({e:t.e+(+r.materiel_engage||0),p:t.p+(+r.materiel_paye||0),r:t.r+(+r.materiel_reste||0),c:t.c+(+r.decaisse_caisse||0)}),{e:0,p:0,r:0,c:0});
+    const nom=c=>(C.comptes.find(x=>x.code===c)||{}).libelle||'';
+    const top=(pre,sens)=>{ const m={}; L.filter(x=>x.code.startsWith(pre)).forEach(x=>{ const k=x.code.slice(0,3); m[k]=(m[k]||0)+(sens==='D'?+x.debit-+x.credit:+x.credit-+x.debit); }); return Object.entries(m).filter(([,v])=>Math.abs(v)>0.5).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,6); };
+    const barres=(liste,coul)=>{ const mx=Math.max(1,...liste.map(([,v])=>Math.abs(v))); return liste.length?liste.map(([k,v])=>`<div class="flex items-center gap-2 text-xs mb-1.5"><div style="width:42%" class="truncate" title="${escapeHtml(k+' '+nom(k))}">${escapeHtml(k)} ${escapeHtml(nom(k))}</div><div style="flex:1;background:#eef2ff;border-radius:4px;height:10px"><div style="width:${Math.round(Math.abs(v)/mx*100)}%;background:${coul};height:10px;border-radius:4px"></div></div><div style="width:110px" class="text-right font-semibold">${money(v)}</div></div>`).join(''):'<div class="text-xs text-gray-400">Aucune écriture validée.</div>'; };
+    const go=v=>`window._compta.cycleView='${v}';comptaRenderCycleView()`;
+    host.innerHTML=`<h3 class="font-bold mb-1">📊 Tableau de bord comptable — exercice ${an}</h3><p class="text-xs text-gray-500 mb-3">Écritures validées uniquement. Cliquer une carte ouvre le détail.</p>
+      <div class="text-xs font-bold text-gray-400 mb-1">TRÉSORERIE</div>
+      ${dashCartes([{lib:'Caisse (571)',val:money(caisse),icone:'💵',coul:caisse<0?'#dc2626':'',fn:go('balance')},{lib:'Banque (521)',val:money(banque),icone:'🏦',coul:banque<0?'#dc2626':'',fn:go('balance')},{lib:'Mobile Money (552)',val:money(mm),icone:'📱',coul:mm<0?'#dc2626':'',fn:go('balance')},{lib:'Virements de fonds (585)',val:money(virements),icone:'🔁',coul:Math.abs(virements)>0.5?'#d97706':'',sous:'doit être soldé',fn:go('balance')}])}
+      <div class="text-xs font-bold text-gray-400 mb-1">TIERS</div>
+      ${dashCartes([{lib:'Clients — à encaisser',val:money(clients),icone:'👥',fn:go('tiers')},{lib:'Fournisseurs — à payer',val:money(fourn),icone:'🏭',coul:fourn<0?'#d97706':'',sous:fourn<0?'solde débiteur : factures non saisies':'',fn:"window._compta.tiersFiltre={type:'fournisseur',q:'',au:'',mouvementes:false,nonSoldes:false};"+go('tiers')}])}
+      <div class="text-xs font-bold text-gray-400 mb-1">RÉSULTAT</div>
+      ${dashCartes([{lib:'Produits (classe 7)',val:money(produits),icone:'📈',fn:go('resultat')},{lib:'Charges (classe 6)',val:money(charges),icone:'📉',fn:go('resultat')},{lib:'Résultat',val:money(resultat),icone:resultat>=0?'✅':'⚠️',coul:resultat>=0?'#059669':'#dc2626',fn:go('resultat')}])}
+      <div class="text-xs font-bold text-gray-400 mb-1">CHANTIERS</div>
+      ${dashCartes([{lib:'Matériel engagé',val:money(D.e),icone:'🧱',fn:"window._compta.tiersFiltre={type:'client',q:'',au:'',mouvementes:false,nonSoldes:false,vue:'depenses'};"+go('tiers')},{lib:'Matériel payé',val:money(D.p),icone:'✔️'},{lib:'Reste à payer',val:money(D.r),icone:'⏳',coul:D.r>0?'#dc2626':''},{lib:'Décaissé en caisse',val:money(D.c),icone:'💸'}])}
+      <div class="text-xs font-bold text-gray-400 mb-1">QUALITÉ DES ÉCRITURES</div>
+      ${dashCartes([{lib:'Écritures à valider',val:+nb||0,icone:'📝',coul:(+nb||0)?'#d97706':'',fn:go('validation')},{lib:'Contrôles bloquants',val:bloquants.length,icone:bloquants.length?'⛔':'✅',coul:bloquants.length?'#dc2626':'#059669',sous:bloquants.map(b=>b.titre).join(', ').slice(0,60),fn:go('validation')},{lib:'Compte d’attente 471',val:money(attente),icone:'❓',coul:Math.abs(attente)>0.5?'#d97706':'',sous:'à justifier',fn:go('grand_livre')}])}
+      <div class="grid lg:grid-cols-2 gap-4 mt-2"><div class="card p-4"><div class="font-semibold text-sm mb-2">Principales charges</div>${barres(top('6','D'),'#6366f1')}</div><div class="card p-4"><div class="font-semibold text-sm mb-2">Principaux produits</div>${barres(top('7','C'),'#10b981')}</div></div>`;
+  }catch(e){ host.innerHTML=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; }
+}
 async function comptaRenderTiers(host){
   const C=window._compta; C.tiersFiltre=C.tiersFiltre||{type:'client',q:'',au:'',mouvementes:false,nonSoldes:false};
   const f=C.tiersFiltre; let B;
@@ -12892,6 +12928,7 @@ async function comptaRattraperVentes(){
 }
 /* ---------- Tableau de bord Comptabilité (cycle Ouverture → Saisie → Contrôle → Visa → États → Clôture) ---------- */
 const COMPTA_CYCLE=[
+  {icon:'📊',label:'SYNTHÈSE',items:[{v:'dashboard',label:'Tableau de bord'}]},
   {icon:'①',label:'OUVERTURE',items:[{v:'plan_comptable',label:'Plan comptable'},{v:'bilan_ouverture',label:"Bilan d'ouverture",action:"comptaOuvrirBilanOuverture()"}]},
   {icon:'②',label:'SAISIE',items:[{v:'journal',label:'Journal'},{v:'automatismes',label:'⚡ Automatismes'}]},
   {icon:'③',label:'CONTRÔLE',items:[{v:'grand_livre',label:'Grand livre'},{v:'balance',label:'Balance'},{v:'tiers',label:'Comptes tiers'},{v:'ventilation_caisse',label:'Ventilation caisse'}]},
@@ -12901,7 +12938,7 @@ const COMPTA_CYCLE=[
 ];
 async function renderComptabilite(el){
   await comptaChargerReferentiel();
-  if(!window._compta.cycleView) window._compta.cycleView='journal';
+  if(!window._compta.cycleView) window._compta.cycleView='dashboard';
   el.innerHTML=`
     <div class="page-card mb-4">
       <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
@@ -12911,7 +12948,7 @@ async function renderComptabilite(el){
           <button class="btn btn-primary" onclick="openEcritureModal()">+ Écriture</button>
         </div>
       </div>
-      <div class="grid sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div class="grid sm:grid-cols-3 lg:grid-cols-7 gap-3">
         ${COMPTA_CYCLE.map(block=>`<div class="card p-3">
           <div class="text-xs font-bold text-gray-400 mb-2">${block.icon} ${block.label}</div>
           ${block.items.map(it=>`<button class="block w-full text-left text-sm py-1 hover:text-indigo-600 ${window._compta.cycleView===it.v?'text-indigo-600 font-semibold':''}" onclick="${it.action||`window._compta.cycleView='${it.v}';comptaRenderCycleView()`}">${it.label}</button>`).join('')}
@@ -12925,7 +12962,7 @@ async function comptaRenderCycleView(){
   const host=document.getElementById('comptaCycleContent');
   if(!host) return;
   host.innerHTML='<div class="text-sm text-gray-400 p-8 text-center">Chargement…</div>';
-  const renderers={tiers:comptaRenderTiers,journal:comptaRenderJournal,automatismes:comptaRenderAutomatismes,grand_livre:comptaRenderGrandLivre,balance:comptaRenderBalance,ventilation_caisse:comptaRenderVentilationCaisse,brouillard_caisse:comptaRenderVentilationCaisse,validation:comptaRenderValidation,bilan:comptaRenderBilan,resultat:comptaRenderCompteResultat,cloture:comptaRenderCloture,plan_comptable:comptaRenderPlanComptable};
+  const renderers={dashboard:comptaRenderDashboard,tiers:comptaRenderTiers,journal:comptaRenderJournal,automatismes:comptaRenderAutomatismes,grand_livre:comptaRenderGrandLivre,balance:comptaRenderBalance,ventilation_caisse:comptaRenderVentilationCaisse,brouillard_caisse:comptaRenderVentilationCaisse,validation:comptaRenderValidation,bilan:comptaRenderBilan,resultat:comptaRenderCompteResultat,cloture:comptaRenderCloture,plan_comptable:comptaRenderPlanComptable};
   const fn=renderers[window._compta.cycleView]||comptaRenderJournal;
   await fn(host);
 }
