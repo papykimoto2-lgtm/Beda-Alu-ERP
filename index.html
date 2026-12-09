@@ -12406,6 +12406,56 @@ function tiersAncienneteHtml(B,A){
     ${A.lignes.map(r=>`<tr><td><b>${escapeHtml(T.nom(r.t))}</b>${r.t.telephone?`<div class="text-xs text-gray-400">${escapeHtml(r.t.telephone)}</div>`:''}</td><td class="text-xs">${escapeHtml(r.t.compte_code||'—')}</td><td class="text-right">${money(r.facture)}</td><td class="text-right text-emerald-700">${money(r.regle)}</td><td class="text-right font-semibold text-rose-700">${money(r.du)}</td>${r.b.map((v,i)=>`<td class="text-right" style="color:${TIERS_TRANCHES[i][1]}">${v?money(v):''}</td>`).join('')}<td class="text-right whitespace-nowrap"><button class="text-xs text-indigo-600" onclick="tiersExtraitModal('${B.f.type}','${r.t.id}')">📄 Extrait</button></td></tr>`).join('')||`<tr><td colspan="11" class="text-center text-gray-400 p-4">Aucun solde dû.</td></tr>`}
     </tbody></table></div>`;
 }
+/* ===== Import des ventes (factures + règlements) — RPC compta_import_ventes, simulation avant import ===== */
+const VENTES_IMPORT_ENT=['date','client','facture','ttc','ht','reglement_mode','reglement_montant','reglement_date','reference'];
+function ventesImportOuvrir(){
+  window._vimp=null;
+  openModal(`<h3 class="font-bold text-lg mb-2">Import des ventes</h3>
+    <p class="text-xs text-gray-500 mb-3">Une ligne par facture. Colonnes : <b>date, client, facture, ttc</b> (obligatoires) · ht (sinon calculé à la TVA du paramétrage) · reglement_mode (espece, banque, mobile_money, cheque) · reglement_montant (sinon TTC) · reglement_date · reference. Doublon de n° facture = ignoré. Simulation obligatoire avant import.</p>
+    <div class="flex flex-wrap gap-2 mb-3"><button class="btn btn-outline btn-sm" onclick="ventesImportModele()">⬇ Modèle CSV</button><input type="file" accept=".csv,.xlsx,.xls" onchange="ventesImportLire(event)"></div>
+    <div id="vimpZone" class="text-sm text-gray-400">Choisir un fichier.</div>`);
+}
+function ventesImportModele(){
+  const csv=[VENTES_IMPORT_ENT.join(';'),'2026-03-15;Client Exemple;F-2026-0001;118000;100000;espece;118000;2026-03-15;'].join('\r\n');
+  telechargerFichier(new File(['\ufeff'+csv],'modele-import-ventes.csv',{type:'text/csv'}));
+}
+function ventesImportDate(v){
+  if(v instanceof Date) return new Date(v.getTime()-v.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  v=String(v||'').trim(); const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:v;
+}
+async function ventesImportLire(e){
+  const f=e.target.files[0]; if(!f) return; const z=document.getElementById('vimpZone'); z.textContent='Lecture…';
+  try{
+    await chargerScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js','XLSX');
+    const wb=/\.csv$/i.test(f.name)?XLSX.read((await f.text()).replace(/^\ufeff/,''),{type:'string',raw:true,FS:undefined}):XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{raw:true,defval:''});
+    const num=v=>v===''||v==null?undefined:+String(v).replace(/\s/g,'').replace(',','.');
+    const lignes=rows.map(r=>{const k={};Object.keys(r).forEach(c=>k[c.trim().toLowerCase()]=r[c]);
+      const o={date:ventesImportDate(k.date),client:String(k.client||'').trim(),facture:String(k.facture||'').trim(),ttc:num(k.ttc)};
+      if(num(k.ht)!==undefined)o.ht=num(k.ht); if(k.reglement_mode)o.reglement_mode=String(k.reglement_mode).trim().toLowerCase();
+      if(num(k.reglement_montant)!==undefined)o.reglement_montant=num(k.reglement_montant);
+      if(k.reglement_date)o.reglement_date=ventesImportDate(k.reglement_date); if(k.reference)o.reference=String(k.reference);
+      return o;}).filter(o=>o.facture||o.client||o.ttc);
+    if(!lignes.length){ z.textContent='Aucune ligne.'; return; }
+    window._vimp=lignes;
+    const {data,error}=await sb.rpc('compta_import_ventes',{p_lignes:lignes,p_simuler:true});
+    if(error){ z.innerHTML=`<div class="text-red-600">${escapeHtml(error.message)}</div>`; return; }
+    const ko=data.erreurs.length;
+    z.innerHTML=`<div class="grid grid-cols-2 gap-2 mb-3 text-gray-800"><div class="card p-3"><div class="text-xs text-gray-500">Lignes</div><b>${data.lignes}</b></div><div class="card p-3"><div class="text-xs text-gray-500">À importer</div><b>${data.importees}</b></div><div class="card p-3"><div class="text-xs text-gray-500">CA HT</div><b>${money(data.ca_ht)}</b></div><div class="card p-3"><div class="text-xs text-gray-500">Encaissé</div><b>${money(data.encaisse)}</b></div></div>
+      ${data.ignorees_doublons?`<p class="text-amber-600 mb-2">${data.ignorees_doublons} facture(s) déjà existante(s) ignorée(s).</p>`:''}
+      ${ko?`<div class="text-red-600 mb-2"><b>${ko} erreur(s) — corriger le fichier :</b><ul class="list-disc ml-5">${data.erreurs.slice(0,30).map(x=>`<li>Ligne ${x.ligne} (${escapeHtml(x.facture||'')}) : ${escapeHtml(x.erreur)}</li>`).join('')}</ul></div>`:''}
+      <button class="btn btn-primary" ${ko||!data.importees?'disabled':''} onclick="ventesImportExecuter()">Importer et comptabiliser</button>`;
+  }catch(err){ z.innerHTML=`<div class="text-red-600">${escapeHtml(err.message||String(err))}</div>`; }
+}
+async function ventesImportExecuter(){
+  if(!window._vimp) return;
+  if(!confirm('Importer et comptabiliser ces ventes (écritures validées) ?')) return;
+  const {data,error}=await sb.rpc('compta_import_ventes',{p_lignes:window._vimp,p_simuler:false});
+  if(error){ toast('Import annulé : '+error.message,'error'); return; }
+  window._vimp=null; closeModal(); toast(`${data.importees} vente(s) importée(s) — CA HT ${money(data.ca_ht)}`,'success');
+  if(typeof comptaRenderCycleView==='function') comptaRenderCycleView();
+}
 async function comptaRenderTiers(host){
   const C=window._compta; C.tiersFiltre=C.tiersFiltre||{type:'client',q:'',au:'',mouvementes:true,nonSoldes:false};
   const f=C.tiersFiltre; let B;
@@ -12417,7 +12467,7 @@ async function comptaRenderTiers(host){
     <div class="flex flex-wrap justify-between items-start gap-3 mb-3">
       <div><h3 class="font-bold">👥 Comptes tiers — balance auxiliaire ${escapeHtml(B.T.libs.toLowerCase())} ${B.annee}</h3>
         <p class="text-xs text-gray-500 max-w-2xl">Débit, crédit et solde de chaque ${B.T.lib} : écritures validées de son compte auxiliaire et du compte collectif ${escapeHtml(B.coll||'')} qui le désignent. ${pcEstCollectifAuxiliaire(B.T.cle)?'Comptes auxiliaires activés.':'Comptes auxiliaires non activés (Plan comptable → ⚙ Structure du plan).'}</p></div>
-      <div class="flex flex-wrap gap-2"><button class="btn btn-outline btn-sm" onclick="tiersBalanceImprimer()">🖨 Imprimer</button><button class="btn btn-outline btn-sm" onclick="tiersBalanceExcel()">⬇ Excel</button></div>
+      <div class="flex flex-wrap gap-2"><button class="btn btn-outline btn-sm" onclick="ventesImportOuvrir()">⬆ Import ventes</button><button class="btn btn-outline btn-sm" onclick="tiersBalanceImprimer()">🖨 Imprimer</button><button class="btn btn-outline btn-sm" onclick="tiersBalanceExcel()">⬇ Excel</button></div>
     </div>
     <div class="flex flex-wrap gap-2 items-center mb-3">
       <div class="flex rounded-lg border overflow-hidden">${[['solde','Balance'],['anciennete','Relevé & ancienneté']].map(([k,l])=>`<button class="px-3 py-1.5 text-sm font-semibold ${(f.vue||'solde')===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.vue='${k}';comptaRenderCycleView()">${l}</button>`).join('')}</div>
