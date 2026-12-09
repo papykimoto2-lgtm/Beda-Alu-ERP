@@ -12384,7 +12384,27 @@ async function tiersBalanceCalc(){
   const lignes=(tiers||[]).map(t=>({t,...(agg[t.id]||{debit:0,credit:0,n:0})})).map(r=>({...r,solde:r.debit-r.credit}))
     .filter(r=>(!f.mouvementes||r.n>0)&&(!f.nonSoldes||Math.abs(r.solde)>=0.5)&&(!q||idnNorm([T.nom(r.t),r.t.code,r.t.compte_code,r.t.telephone].join(' ')).includes(q)));
   const tot=lignes.reduce((a,r)=>({debit:a.debit+r.debit,credit:a.credit+r.credit}),{debit:0,credit:0});
-  return {T,f,lignes,tot,non,coll,annee:C.annee};
+  return {T,f,lignes,tot,non,coll,annee:C.annee,parCompte};
+}
+/* Ancienneté (FIFO) : relevé individuel des tiers, tranches < 1 mois … > 12 mois */
+const TIERS_TRANCHES=[['Courant (< 1 mois)','#15803d'],['1 à 3 mois','#a16207'],['3 à 6 mois','#d97706'],['6 à 12 mois','#dc2626'],['Plus de 12 mois','#991b1b']];
+async function tiersAncienneteCalc(B){
+  const map={}; Object.entries(B.parCompte).forEach(([c,id])=>map[c]=id);
+  const {data,error}=await sb.rpc('compta_anciennete_tiers',{p_type:B.f.type,p_coll:B.coll||'',p_map:map,p_au:B.f.au||null});
+  if(error) throw error;
+  const par={}; (data||[]).forEach(r=>{ if(r.tiers_id) par[r.tiers_id]=r; });
+  const q=idnNorm(B.f.q||'');
+  const lignes=B.lignes.map(r=>{ const a=par[r.t.id]; const b=a?[+a.b0,+a.b1,+a.b2,+a.b3,+a.b4]:[0,0,0,0,0]; return {t:r.t,b,du:b.reduce((x,y)=>x+y,0),regle:a?+a.regle:0,facture:a?+a.du:0}; })
+    .filter(r=>r.du>=0.5&&(!q||idnNorm([B.T.nom(r.t),r.t.code,r.t.compte_code,r.t.telephone].join(' ')).includes(q))).sort((x,y)=>y.du-x.du);
+  const tot=[0,0,0,0,0]; lignes.forEach(r=>r.b.forEach((v,i)=>tot[i]+=v));
+  return {lignes,tot,total:tot.reduce((x,y)=>x+y,0)};
+}
+function tiersAncienneteHtml(B,A){
+  const T=B.T, pct=v=>A.total?Math.round(v*100/A.total):0;
+  return `<div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-3">${TIERS_TRANCHES.map(([l,c],i)=>`<div class="card p-3"><div class="text-xs text-gray-500">${l}</div><div class="font-bold" style="color:${c}">${money(A.tot[i])}</div><div class="text-xs text-gray-400">${pct(A.tot[i])} % du solde</div><div style="height:5px;border-radius:9px;background:#f1f5f9;margin-top:5px"><i style="display:block;height:100%;width:${pct(A.tot[i])}%;background:${c};border-radius:9px"></i></div></div>`).join('')}</div>
+    <div class="card overflow-x-auto"><div class="p-3 text-xs font-bold uppercase text-gray-500">Relevé individuel des ${escapeHtml(T.libs.toLowerCase())} — total dû : <span class="text-sm">${money(A.total)}</span></div><table><thead><tr><th>${escapeHtml(T.libs.slice(0,-1))}</th><th>Compte</th><th class="text-right">Facturé</th><th class="text-right">Réglé</th><th class="text-right">Solde dû</th>${TIERS_TRANCHES.map(([l])=>`<th class="text-right">${l}</th>`).join('')}<th></th></tr></thead><tbody>
+    ${A.lignes.map(r=>`<tr><td><b>${escapeHtml(T.nom(r.t))}</b>${r.t.telephone?`<div class="text-xs text-gray-400">${escapeHtml(r.t.telephone)}</div>`:''}</td><td class="text-xs">${escapeHtml(r.t.compte_code||'—')}</td><td class="text-right">${money(r.facture)}</td><td class="text-right text-emerald-700">${money(r.regle)}</td><td class="text-right font-semibold text-rose-700">${money(r.du)}</td>${r.b.map((v,i)=>`<td class="text-right" style="color:${TIERS_TRANCHES[i][1]}">${v?money(v):''}</td>`).join('')}<td class="text-right whitespace-nowrap"><button class="text-xs text-indigo-600" onclick="tiersExtraitModal('${B.f.type}','${r.t.id}')">📄 Extrait</button></td></tr>`).join('')||`<tr><td colspan="11" class="text-center text-gray-400 p-4">Aucun solde dû.</td></tr>`}
+    </tbody></table></div>`;
 }
 async function comptaRenderTiers(host){
   const C=window._compta; C.tiersFiltre=C.tiersFiltre||{type:'client',q:'',au:'',mouvementes:true,nonSoldes:false};
@@ -12392,6 +12412,7 @@ async function comptaRenderTiers(host){
   try{ B=window._tiersBal=await tiersBalanceCalc(); }catch(e){ host.innerHTML=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; return; }
   const sCell=(s)=>Math.abs(s)<0.5?'<span class="text-gray-300">—</span>':`<span class="${(f.type==='client'?s>0:s<0)?'text-rose-700':'text-emerald-700'} font-semibold">${money(Math.abs(s))} ${s>=0?'D':'C'}</span>`;
   const soldeTot=B.tot.debit-B.tot.credit;
+  let anc=''; if(f.vue==='anciennete'){ try{ anc=tiersAncienneteHtml(B,await tiersAncienneteCalc(B)); }catch(e){ anc=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; } }
   host.innerHTML=`
     <div class="flex flex-wrap justify-between items-start gap-3 mb-3">
       <div><h3 class="font-bold">👥 Comptes tiers — balance auxiliaire ${escapeHtml(B.T.libs.toLowerCase())} ${B.annee}</h3>
@@ -12399,18 +12420,19 @@ async function comptaRenderTiers(host){
       <div class="flex flex-wrap gap-2"><button class="btn btn-outline btn-sm" onclick="tiersBalanceImprimer()">🖨 Imprimer</button><button class="btn btn-outline btn-sm" onclick="tiersBalanceExcel()">⬇ Excel</button></div>
     </div>
     <div class="flex flex-wrap gap-2 items-center mb-3">
+      <div class="flex rounded-lg border overflow-hidden">${[['solde','Balance'],['anciennete','Relevé & ancienneté']].map(([k,l])=>`<button class="px-3 py-1.5 text-sm font-semibold ${(f.vue||'solde')===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.vue='${k}';comptaRenderCycleView()">${l}</button>`).join('')}</div>
       <div class="flex rounded-lg border overflow-hidden">${['client','fournisseur'].map(k=>`<button class="px-3 py-1.5 text-sm font-semibold ${f.type===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.type='${k}';comptaRenderCycleView()">${TIERS_T[k].libs}</button>`).join('')}</div>
       <input id="tbQ" style="width:220px" placeholder="🔎 Nom, code, compte, téléphone…" value="${escapeHtml(f.q)}" oninput="clearTimeout(window._tbT);const v=this.value;window._tbT=setTimeout(()=>{window._compta.tiersFiltre.q=v;comptaRenderCycleView().then(()=>{const i=document.getElementById('tbQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}})},300)">
       <span class="text-xs text-gray-500">Jusqu’au</span><input type="date" style="width:auto" value="${f.au}" onchange="window._compta.tiersFiltre.au=this.value;comptaRenderCycleView()">
       <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.mouvementes?'checked':''} onchange="window._compta.tiersFiltre.mouvementes=this.checked;comptaRenderCycleView()"> Mouvementés seulement</label>
       <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.nonSoldes?'checked':''} onchange="window._compta.tiersFiltre.nonSoldes=this.checked;comptaRenderCycleView()"> Non soldés seulement</label>
     </div>
-    <div class="card overflow-x-auto"><table><thead><tr><th>${escapeHtml(B.T.libs.slice(0,-1))}</th><th>Code</th><th>Compte</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Solde</th><th></th></tr></thead><tbody>
+    ${f.vue==='anciennete'?anc:`<div class="card overflow-x-auto"><table><thead><tr><th>${escapeHtml(B.T.libs.slice(0,-1))}</th><th>Code</th><th>Compte</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Solde</th><th></th></tr></thead><tbody>
       ${B.lignes.map(r=>`<tr><td><b>${escapeHtml(B.T.nom(r.t))}</b>${r.t.telephone?`<div class="text-xs text-gray-400">${escapeHtml(r.t.telephone)}</div>`:''}</td><td class="text-xs">${escapeHtml(r.t.code||'')}</td><td class="text-xs">${escapeHtml(r.t.compte_code||'—')}</td>
         <td class="text-right">${r.debit?money(r.debit):''}</td><td class="text-right">${r.credit?money(r.credit):''}</td><td class="text-right whitespace-nowrap">${sCell(r.solde)}</td>
         <td class="text-right whitespace-nowrap"><button class="text-xs text-indigo-600 mr-2" onclick="tiersExtraitModal('${f.type}','${r.t.id}')">📄 Extrait</button><button class="text-xs text-gray-600" onclick="window._editId='${r.t.id}';showPage('${B.T.page}')">Fiche</button></td></tr>`).join('')||`<tr><td colspan="7" class="text-center text-gray-400 p-4">Aucun ${escapeHtml(B.T.lib)} pour ces filtres.</td></tr>`}
       ${B.non.n?`<tr class="bg-amber-50"><td colspan="3" class="text-xs text-amber-800">Écritures du compte collectif sans ${escapeHtml(B.T.lib)} identifié (${B.non.n} ligne(s))</td><td class="text-right">${money(B.non.debit)}</td><td class="text-right">${money(B.non.credit)}</td><td class="text-right">${sCell(B.non.debit-B.non.credit)}</td><td></td></tr>`:''}
-    </tbody><tfoot><tr><th colspan="3">Total (${B.lignes.length} ${escapeHtml(B.T.libs.toLowerCase())})</th><th class="text-right">${money(B.tot.debit)}</th><th class="text-right">${money(B.tot.credit)}</th><th class="text-right">${money(Math.abs(soldeTot))} ${soldeTot>=0?'D':'C'}</th><th></th></tr></tfoot></table></div>`;
+    </tbody><tfoot><tr><th colspan="3">Total (${B.lignes.length} ${escapeHtml(B.T.libs.toLowerCase())})</th><th class="text-right">${money(B.tot.debit)}</th><th class="text-right">${money(B.tot.credit)}</th><th class="text-right">${money(Math.abs(soldeTot))} ${soldeTot>=0?'D':'C'}</th><th></th></tr></tfoot></table></div>`}`;
 }
 function tiersBalanceLignesExport(){
   const B=window._tiersBal;
