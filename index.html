@@ -2236,7 +2236,10 @@ async function renderClients(el){
     <div id="clientsList"></div>`;
   filterClientsTable();
 }
-function filterClientsTable(){
+const CL_PAGE=50;
+function clientsPage(d){ window._clPage=(window._clPage||0)+d; filterClientsTable(true); document.getElementById('clientsList')?.scrollIntoView({block:'start'}); }
+function filterClientsTable(garderPage){
+  if(garderPage!==true) window._clPage=0;   // tout changement de filtre ou de vue revient à la page 1
   const data=window._clientsListCache||[];
   const q=(document.getElementById('clFilterQ')?.value||'').trim().toLowerCase();
   const cat=document.getElementById('clFilterCat')?.value||'';
@@ -2251,6 +2254,9 @@ function filterClientsTable(){
     return true;
   });
   const host=document.getElementById('clientsList'); if(!host) return;
+  const nbP=Math.max(1,Math.ceil(filtered.length/CL_PAGE)); window._clPage=Math.min(Math.max(0,window._clPage||0),nbP-1);
+  const vis=filtered.slice(window._clPage*CL_PAGE,(window._clPage+1)*CL_PAGE);
+  const pager=nbP>1?`<div class="flex items-center justify-center gap-3 mt-3 text-sm"><button class="btn btn-outline btn-sm" ${window._clPage<=0?'disabled':''} onclick="clientsPage(-1)">← Précédent</button><span>Page ${window._clPage+1} / ${nbP}</span><button class="btn btn-outline btn-sm" ${window._clPage>=nbP-1?'disabled':''} onclick="clientsPage(1)">Suivant →</button></div>`:'';
   const actionsHtml=c=>`<div class="dropdown">
       <button class="btn-icon-menu" onclick="toggleRowMenu(event)">⚙</button>
       <div class="dropdown-menu hidden">
@@ -2262,23 +2268,23 @@ function filterClientsTable(){
       </div>
     </div>`;
   if(getListView('clients')==='grille'){
-    host.innerHTML=filtered.length?`<div class="entity-grid">${filtered.map(c=>entityCardHtml({
+    host.innerHTML=filtered.length?`<div class="entity-grid">${vis.map(c=>entityCardHtml({
       icon:'👤',title:`<a href="#" class="hover:underline" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">${escapeHtml([c.civilite,c.nom,c.prenoms].filter(Boolean).join(' '))}</a>`,
       subtitle:escapeHtml(c.entreprise||c.code),
       lines:[escapeHtml(c.telephone||'—'),escapeHtml(c.email||'—'),escapeHtml(c.commune||'—'),c.categorie?`<span class="badge bg-gray-100 text-gray-600">${escapeHtml(c.categorie)}</span>`:''],
       actionsHtml:actionsHtml(c)
-    })).join('')}</div>`:'<div class="card text-center text-gray-400 p-8">Aucun client.</div>';
+    })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucun client.</div>';
   } else {
-    host.innerHTML=`<div class="card overflow-x-auto">
+    host.innerHTML=`<div class="card tbl-scroll">
       <table><thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Email</th><th>Ville</th><th>Catégorie</th><th></th></tr></thead>
-      <tbody>${filtered.map(c=>`<tr>
+      <tbody>${vis.map(c=>`<tr>
         <td class="font-semibold">${escapeHtml(c.code)}</td>
         <td><a href="#" class="font-medium hover:underline" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">${escapeHtml([c.civilite,c.nom,c.prenoms].filter(Boolean).join(' '))}</a>${c.entreprise?`<div class="text-xs text-gray-400">${escapeHtml(c.entreprise)}</div>`:''}</td>
         <td>${escapeHtml(c.telephone||'—')}</td><td>${escapeHtml(c.email||'—')}</td><td>${escapeHtml(c.commune||'—')}</td>
         <td>${escapeHtml(c.categorie||'—')}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(c)}</td>
       </tr>`).join('')||'<tr><td colspan="7" class="text-gray-400 p-4">Aucun client.</td></tr>'}</tbody></table>
-    </div>`;
+    </div>${pager}`;
   }
   const countEl=document.getElementById('clientsCount'); if(countEl) countEl.textContent=`${filtered.length} client(s)`+(filtered.length!==data.length?` sur ${data.length}`:'');
 }
