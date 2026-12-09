@@ -12407,16 +12407,16 @@ function tiersAncienneteHtml(B,A){
     </tbody></table></div>`;
 }
 /* ===== Import des ventes (factures + règlements) — RPC compta_import_ventes, simulation avant import ===== */
-const VENTES_IMPORT_ENT=['date','client','facture','ttc','ht','reglement_mode','reglement_montant','reglement_date','reference'];
+const VENTES_IMPORT_ENT=['date','client','chantier','facture','ttc','ht','reglement_mode','reglement_montant','reglement_date','reference'];
 function ventesImportOuvrir(){
   window._vimp=null;
   openModal(`<h3 class="font-bold text-lg mb-2">Import des ventes</h3>
-    <p class="text-xs text-gray-500 mb-3">Une ligne par facture. Colonnes : <b>date, client, facture, ttc</b> (obligatoires) · ht (sinon calculé à la TVA du paramétrage) · reglement_mode (espece, banque, mobile_money, cheque) · reglement_montant (sinon TTC) · reglement_date · reference. Doublon de n° facture = ignoré. Simulation obligatoire avant import.</p>
+    <p class="text-xs text-gray-500 mb-3">Une ligne par facture. Clients déjà importés : <b>client</b> = nom ou code d’une fiche existante (jamais créé). <b>chantier</b> = code ou libellé, obligatoire si le client a plusieurs chantiers (reporté sur les écritures). Colonnes : <b>date, client, facture, ttc</b> (obligatoires) · ht (sinon calculé à la TVA du paramétrage) · reglement_mode (espece, banque, mobile_money, cheque) · reglement_montant (sinon TTC) · reglement_date · reference. Doublon de n° facture = ignoré. Simulation obligatoire avant import.</p>
     <div class="flex flex-wrap gap-2 mb-3"><button class="btn btn-outline btn-sm" onclick="ventesImportModele()">⬇ Modèle CSV</button><input type="file" accept=".csv,.xlsx,.xls" onchange="ventesImportLire(event)"></div>
     <div id="vimpZone" class="text-sm text-gray-400">Choisir un fichier.</div>`);
 }
 function ventesImportModele(){
-  const csv=[VENTES_IMPORT_ENT.join(';'),'2026-03-15;Client Exemple;F-2026-0001;118000;100000;espece;118000;2026-03-15;'].join('\r\n');
+  const csv=[VENTES_IMPORT_ENT.join(';'),'2026-03-15;Client Exemple;CH-0001;F-2026-0001;118000;100000;espece;118000;2026-03-15;'].join('\r\n');
   telechargerFichier(new File(['\ufeff'+csv],'modele-import-ventes.csv',{type:'text/csv'}));
 }
 function ventesImportDate(v){
@@ -12432,7 +12432,7 @@ async function ventesImportLire(e){
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{raw:true,defval:''});
     const num=v=>v===''||v==null?undefined:+String(v).replace(/\s/g,'').replace(',','.');
     const lignes=rows.map(r=>{const k={};Object.keys(r).forEach(c=>k[c.trim().toLowerCase()]=r[c]);
-      const o={date:ventesImportDate(k.date),client:String(k.client||'').trim(),facture:String(k.facture||'').trim(),ttc:num(k.ttc)};
+      const o={date:ventesImportDate(k.date),client:String(k.client||'').trim(),chantier:String(k.chantier||'').trim(),facture:String(k.facture||'').trim(),ttc:num(k.ttc)};
       if(num(k.ht)!==undefined)o.ht=num(k.ht); if(k.reglement_mode)o.reglement_mode=String(k.reglement_mode).trim().toLowerCase();
       if(num(k.reglement_montant)!==undefined)o.reglement_montant=num(k.reglement_montant);
       if(k.reglement_date)o.reglement_date=ventesImportDate(k.reglement_date); if(k.reference)o.reference=String(k.reference);
