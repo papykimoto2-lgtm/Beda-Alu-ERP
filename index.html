@@ -4269,6 +4269,14 @@ async function renderSuiviChantier(projetId){
     <div class="mb-3 text-sm flex flex-wrap items-center gap-2">🧾 N° de facture du chantier : <b>${escapeHtml(nFact||'non renseigné')}</b>
       ${caisseN.length+stockN.length?`<span class="pill" style="color:#d97706;border-color:#d97706">${caisseN.length} mouvement(s) de caisse et ${stockN.length} de stock trouvés via ce n°</span><button class="btn btn-outline text-xs" onclick="rattacherMouvementsFacture('${projetId}')">🔗 Rattacher définitivement</button>`:(nFact?'<span class="text-xs text-gray-400">aucun mouvement non rattaché trouvé</span>':'<span class="text-xs text-gray-400">renseignez-le dans la fiche du chantier (haut de page)</span>')}
     </div>
+    ${(()=>{ const mm=pjS?.montant_marche!=null?+pjS.montant_marche:null, cout=matL.reduce((t,m)=>t+(+m.montant||0),0);
+      if(mm===null) return `<div class="mb-3 text-xs text-amber-600">💰 Montant du marché non renseigné — à saisir dans la fiche du chantier (« Montant du marché TTC »).</div>`;
+      const marge=mm-cout, pct=mm?Math.round(marge/mm*100):0;
+      return `<div class="grid sm:grid-cols-4 gap-3 mb-3">
+      <div class="card p-3"><div class="text-xs text-gray-400">Marché TTC</div><div class="text-lg font-black">${money(mm)}</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Coût du matériel</div><div class="text-lg font-black">${money(cout)}</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Marge brute (marché − matériel)</div><div class="text-lg font-black ${marge<0?'text-red-600':'text-emerald-600'}">${money(marge)}</div><div class="text-xs text-gray-400">${pct} % du marché</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Reste à facturer</div><div class="text-lg font-black">${money(Math.max(0,mm-sFact))}</div></div></div>`; })()}
     <div class="flex flex-wrap justify-between items-center gap-2 mb-1"><h3 class="font-semibold text-sm">📄 Devis & 🧾 factures du chantier</h3>
       <button class="btn btn-outline text-xs" onclick="window._editId=null;window._devisDepuisProjet='${projetId}';showPage('devis-add')">+ Créer un devis pour ce chantier</button></div>
     <div class="grid sm:grid-cols-4 gap-3 mb-3">
