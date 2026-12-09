@@ -1764,7 +1764,7 @@ async function dashCharger(force){
       q(sb.from('projets').select('id,code,libelle,client_id,etape,date_debut,date_fin,created_at')),
       q(sb.from('clients').select('id,nom,prenoms,telephone,email,commercial')),
       q(sb.from('prospects').select('id,code,nom,prenoms,telephone,statut,commercial,created_at')),
-      q(sb.from('composants').select('id,nom,unite,stock_actuel,stock_min,cmup,prix_unitaire,type')),
+      q(lireToutesLesPages(sb.from('composants').select('id,nom,unite,stock_actuel,stock_min,cmup,prix_unitaire,type').order('id'))),
       q(sb.from('caisse_sessions').select('id,caisse_id,date_session,fond_ouverture,statut,ouverte_par')),
       q(sb.from('caisse_mouvements').select('id,session_id,caisse_id,type,montant,statut,date_mouvement')),
       q(sb.from('ventes_comptoir').select('id,code,date_vente,total,cout_total,statut,fne_statut,mode_paiement,point_vente_id').gte('date_vente',d90)),
@@ -2319,7 +2319,7 @@ async function voirChantiersClient(clientId){
   const ids=(projets||[]).map(p=>p.id);
   const mat={};
   if(ids.length){
-    const {data:lignes}=await sb.from('chantier_materiel').select('projet_id,montant').in('projet_id',ids);
+    const {data:lignes}=await lireToutesLesPages(sb.from('chantier_materiel').select('projet_id,montant').in('projet_id',ids).order('id'));
     (lignes||[]).forEach(l=>{ mat[l.projet_id]=(mat[l.projet_id]||0)+(+l.montant||0); });
   }
   const L=projets||[];
@@ -2855,7 +2855,7 @@ async function renderProspectForm(el){
 
 /* ============================== FOURNISSEURS ============================== */
 async function renderCommandesChantier(el){
-  const [{data,error},MD]=await Promise.all([sb.from('commandes_chantier').select('*').order('date_commande',{ascending:false}).order('ordre',{ascending:false}),modifsCharger()]);
+  const [{data,error},MD]=await Promise.all([lireToutesLesPages(sb.from('commandes_chantier').select('*').order('date_commande',{ascending:false}).order('ordre',{ascending:false}).order('id')),modifsCharger()]);
   if(error) throw error;
   window._cmdChCache=data; window._modifsCmd=MD.parCmd; window._modifsFact=MD.parFacture;
   const mois=[...new Set(data.map(r=>String(r.date_commande).slice(0,7)))].sort().reverse();
@@ -2871,7 +2871,7 @@ async function renderCommandesChantier(el){
     <div id="ccList"></div>`;
   filterCommandesChantier();
 }
-function filterCommandesChantier(){
+function filterCommandesChantier(garder){
   const q=(document.getElementById('ccQ')?.value||'').trim().toLowerCase();
   const m=document.getElementById('ccMois')?.value||'', c=document.getElementById('ccCat')?.value||'';
   const rows=(window._cmdChCache||[]).filter(r=>{
@@ -2881,8 +2881,9 @@ function filterCommandesChantier(){
   });
   const tot=rows.reduce((a,r)=>a+(+r.montant||0),0), av=rows.reduce((a,r)=>a+(+r.avance||0),0);
   document.getElementById('ccTotaux').innerHTML=`<b>${rows.length}</b> ligne(s) · Montant <b>${money(tot)}</b> · Avances <b>${money(av)}</b>`;
-  const shown=rows.slice(0,300);
-  document.getElementById('ccList').innerHTML=`<div class="card" style="overflow:auto"><table class="w-full text-sm"><thead><tr class="text-left"><th>Date</th><th>Cat.</th><th>Facture</th><th>Client</th><th>Désignation</th><th class="text-right">Montant</th><th class="text-right">Avance</th><th>Paiement</th></tr></thead><tbody>${shown.map(r=>`<tr><td>${fmtDate(r.date_commande)}${r.date_estimee?' <span title="Date estimée" style="color:#d97706">~</span>':''}</td><td>${esc(r.categorie||'')}</td><td>${esc(r.n_facture||'')}${(()=>{ const k=facturesCles(r.n_facture).find(x=>window._modifsFact?.[x]); return k?` <a href="#" class="pill" style="color:#d97706;border-color:#d97706" title="Facture modifiée : voir l'historique" onclick="ouvrirFactureParCle('${k}');return false;">✏️ ${window._modifsFact[k]}</a>`:''; })()}</td><td>${esc(r.client||'')}</td><td>${esc(r.designation)}${window._modifsCmd?.[r.id]?' <span class="text-xs" style="color:#d97706">(modifiée)</span>':''}</td><td class="text-right">${r.montant==null?'—':money(r.montant)}${window._modifsCmd?.[r.id]?.initial!=null&&+window._modifsCmd[r.id].initial!==+r.montant?`<div class="text-xs text-gray-400 line-through" title="Montant initial">${money(window._modifsCmd[r.id].initial)}</div>`:''}</td><td class="text-right">${r.avance==null?'—':money(r.avance)}</td><td>${esc(r.mode_paiement||'')}</td></tr>`).join('')}</tbody></table>${rows.length>shown.length?`<div class="text-xs text-gray-500 p-2">300 premières lignes affichées — affinez les filtres.</div>`:''}</div>`;
+  if(garder!==true) listeFiltreInit('cc');
+  const {vis:shown,pager}=listePage('cc',rows);
+  document.getElementById('ccList').innerHTML=`<div class="card tbl-scroll"><table class="w-full text-sm"><thead><tr class="text-left"><th>Date</th><th>Cat.</th><th>Facture</th><th>Client</th><th>Désignation</th><th class="text-right">Montant</th><th class="text-right">Avance</th><th>Paiement</th></tr></thead><tbody>${shown.map(r=>`<tr><td>${fmtDate(r.date_commande)}${r.date_estimee?' <span title="Date estimée" style="color:#d97706">~</span>':''}</td><td>${esc(r.categorie||'')}</td><td>${esc(r.n_facture||'')}${(()=>{ const k=facturesCles(r.n_facture).find(x=>window._modifsFact?.[x]); return k?` <a href="#" class="pill" style="color:#d97706;border-color:#d97706" title="Facture modifiée : voir l'historique" onclick="ouvrirFactureParCle('${k}');return false;">✏️ ${window._modifsFact[k]}</a>`:''; })()}</td><td>${esc(r.client||'')}</td><td>${esc(r.designation)}${window._modifsCmd?.[r.id]?' <span class="text-xs" style="color:#d97706">(modifiée)</span>':''}</td><td class="text-right">${r.montant==null?'—':money(r.montant)}${window._modifsCmd?.[r.id]?.initial!=null&&+window._modifsCmd[r.id].initial!==+r.montant?`<div class="text-xs text-gray-400 line-through" title="Montant initial">${money(window._modifsCmd[r.id].initial)}</div>`:''}</td><td class="text-right">${r.avance==null?'—':money(r.avance)}</td><td>${esc(r.mode_paiement||'')}</td></tr>`).join('')}</tbody></table></div>${pager}`;
 }
 /* ============================== FACTURES DES CHANTIERS ==============================
    Une ligne par n° de facture (repris de l'Excel : libellé des chantiers « Fiche N27484 - date » et colonne
@@ -2906,8 +2907,8 @@ function facturesCles(txt){ return (String(txt||'').match(/\d{3,}/g)||[]).map(x=
 async function facturesCharger(){
   const [{data:projets,error:e1},{data:cmds,error:e2},{data:mat,error:e3},{data:clients},MD]=await Promise.all([
     sb.from('projets').select('*'),
-    sb.from('commandes_chantier').select('id,n_facture,client,categorie,designation,date_commande,mode_paiement,montant,avance,reste'),
-    sb.from('chantier_materiel').select('projet_id,montant'),
+    lireToutesLesPages(sb.from('commandes_chantier').select('id,n_facture,client,categorie,designation,date_commande,mode_paiement,montant,avance,reste').order('id')),
+    lireToutesLesPages(sb.from('chantier_materiel').select('projet_id,montant').order('id')),
     sb.from('clients').select('id,nom,prenoms,telephone,email'),
     modifsCharger()   // table facultative : absente tant que sql/modifications_facture.sql n'est pas exécuté
   ]);
@@ -3300,6 +3301,7 @@ function filterFournisseursTable(garder){
   }
   const countEl=document.getElementById('fournisseursCount'); if(countEl) countEl.textContent=`${filtered.length} fournisseur(s)`+(filtered.length!==data.length?` sur ${data.length}`:'');
 }
+LISTE_RENDER.cc=()=>filterCommandesChantier(true); LISTE_RENDER.cc.host='ccList';
 LISTE_RENDER.fo=()=>filterFournisseursTable(true); LISTE_RENDER.fo.host='fournisseursList';
 async function printFournisseurFiche(id){
   const {data:f,error}=await sb.from('fournisseurs').select('*').eq('id',id).single();
@@ -4299,7 +4301,7 @@ async function stockHistoriqueModal(projetId){
 
 /* Ajout de matériel (calcul qté × P.U) directement depuis le suivi du chantier */
 async function matAjoutModal(projetId){
-  const {data:comps}=await sb.from('composants').select('id,nom,unite,prix_unitaire').order('nom');
+  const {data:comps}=await lireToutesLesPages(sb.from('composants').select('id,nom,unite,prix_unitaire').order('nom').order('id'));
   window._maComps=comps||[];
   openModal(`<form id="maForm" class="p-5 grid gap-3" style="min-width:300px">
     <h3 class="font-bold">🧱 Ajouter du matériel</h3>
@@ -5072,7 +5074,7 @@ window._refTab=window._refTab||'composant';
 async function renderReferentiels(el){
   await chargerReferentiels(true);
   if(!refInstalle()){ el.innerHTML=`<div class="card p-6 text-sm text-amber-700">Le référentiel des familles et unités n'est pas installé : exécutez <b>sql/familles_referentiels.sql</b> dans Supabase (SQL Editor). En attendant, l'application utilise ses listes par défaut.</div>`; return; }
-  const [{data:comps},{data:prods},{data:reals}]=await Promise.all([sb.from('composants').select('id,famille,unite,type'),sb.from('produits').select('id,famille'),sb.from('realisations').select('id,famille')]);
+  const [{data:comps},{data:prods},{data:reals}]=await Promise.all([lireToutesLesPages(sb.from('composants').select('id,famille,unite,type').order('id')),sb.from('produits').select('id,famille'),sb.from('realisations').select('id,famille')]);
   const cpt={composant:{},produit:{},unite:{}};
   (comps||[]).forEach(c=>{ cpt.composant[c.famille||'Autre']=(cpt.composant[c.famille||'Autre']||0)+1; cpt.unite[c.unite]=(cpt.unite[c.unite]||0)+1; });
   [...(prods||[]),...(reals||[])].forEach(p=>{ if(p.famille) cpt.produit[p.famille]=(cpt.produit[p.famille]||0)+1; });
@@ -5175,7 +5177,7 @@ window._composantsFamFilter=window._composantsFamFilter||'';
 window._composantsStandingFilter=window._composantsStandingFilter||'';
 async function renderComposants(el){
   await chargerReferentiels();
-  const {data,error}=await sb.from('composants').select('*').order('nom');
+  const {data,error}=await lireToutesLesPages(sb.from('composants').select('*').order('nom').order('id'));
   if(error) throw error;
   window._composantsCache=data;
   const presentFamilles=famillesPresentes('composant',data.map(c=>c.famille));
@@ -5220,7 +5222,8 @@ function updateComposantsViewButtons(){
   g.classList.toggle('active',window._composantsView==='grille');
   l.classList.toggle('active',window._composantsView==='liste');
 }
-function filterComposantsCatalogue(){
+function filterComposantsCatalogue(garder){
+  if(garder!==true) listeFiltreInit('co');
   const data=window._composantsCache||[];
   const q=(document.getElementById('coFilterQ')?.value||'').trim().toLowerCase();
   const type=window._composantsTypeFilter||'';
@@ -5233,8 +5236,9 @@ function filterComposantsCatalogue(){
     if(q && !c.nom.toLowerCase().includes(q)) return false;
     return true;
   });
+  const {vis:pageCo,pager:pagerCo}=listePage('co',filtered,60);
   const groups={};
-  filtered.forEach(c=>{ const f=c.famille||'Autre'; (groups[f]=groups[f]||[]).push(c); });
+  pageCo.forEach(c=>{ const f=c.famille||'Autre'; (groups[f]=groups[f]||[]).push(c); });
   const familles=famillesPresentes('composant',Object.keys(groups));
   const host=document.getElementById('composantsCatalogue');
   if(!host) return;
@@ -5286,8 +5290,9 @@ function filterComposantsCatalogue(){
           </td></tr>`).join('')}</tbody></table>
         </div>`}
     </div>`;
-  }).join('');
+  }).join('')+pagerCo;
 }
+LISTE_RENDER.co=()=>filterComposantsCatalogue(true); LISTE_RENDER.co.host='composantsCatalogue';
 async function dupliquerComposant(id){
   const {data:c,error:e1}=await sb.from('composants').select('*').eq('id',id).single();
   if(e1){ toast(e1.message,'error'); return; }
@@ -5411,7 +5416,7 @@ function applyComposantCoef(){
 /* ============================== STOCK ============================== */
 const STOCK_TYPE_LABELS={entree:{label:'Entrée',color:'#059669',icon:'⬇️'},sortie:{label:'Sortie',color:'#dc2626',icon:'⬆️'},ajustement:{label:'Ajustement',color:'#7c3aed',icon:'⚖️'},inventaire:{label:'Inventaire',color:'#2563eb',icon:'🧮'},transfert:{label:'Transfert',color:'#0891b2',icon:'⇄'}};
 async function refreshStockAlertesBadge(){
-  const {data}=await sb.from('composants').select('stock_actuel,stock_min,stock_max');
+  const {data}=await lireToutesLesPages(sb.from('composants').select('stock_actuel,stock_min,stock_max').order('id'));
   const n=(data||[]).filter(c=>(+c.stock_actuel||0)<(+c.stock_min||0)||(c.stock_max!=null&&(+c.stock_actuel||0)>(+c.stock_max))).length;
   const el=document.getElementById('badgeStockAlertes'); if(el) el.textContent=n;
 }
@@ -5419,7 +5424,7 @@ function stockValeur(c){ return (+c.stock_actuel||0)*(+c.cmup||0); }
 async function renderStockDashboard(el){
   await chargerReferentiels();
   const [{data:composants},{data:mouvements}]=await Promise.all([
-    sb.from('composants').select('*'),
+    lireToutesLesPages(sb.from('composants').select('*').order('id')),
     sb.from('mouvements_stock').select('*, composants(nom,famille)').order('created_at',{ascending:true})
   ]);
   const valeurTotale=composants.reduce((s,c)=>s+stockValeur(c),0);
@@ -5510,7 +5515,7 @@ async function achatsRef(force){
   if(window._achRef&&!force) return window._achRef;
   const [{data:fournisseurs},{data:composants},{data:stocks}]=await Promise.all([
     sb.from('fournisseurs').select('id,code,nom,telephone,email,adresse,commune,ncc,contact_principal').order('nom'),
-    sb.from('composants').select('id,nom,code,reference,unite,prix_unitaire,cmup,famille,type').order('nom'),
+    lireToutesLesPages(sb.from('composants').select('id,nom,code,reference,unite,prix_unitaire,cmup,famille,type').order('nom').order('id')),
     sb.from('stocks_depot').select('depot_id,composant_id,quantite'),
     chargerDepots(true),chargerChantiersRef()
   ]);
@@ -6047,7 +6052,7 @@ async function imprimerCommandeInterne(id){
 window._jm=window._jm||{du:new Date(new Date().getFullYear(),new Date().getMonth(),1).toLocaleDateString('sv-SE'),au:new Date().toLocaleDateString('sv-SE'),depot:'',type:'',famille:'',composant:'',piece:'',user:'',chantier:'',sens:''};
 async function renderStockMouvements(el){
   await Promise.all([chargerReferentiels(),chargerDepots(true),chargerChantiersRef(true)]);
-  const [{data:composants},{data:profils}]=await Promise.all([sb.from('composants').select('id,nom,code,reference,famille,unite,cmup').order('nom'),sb.from('profiles').select('id,nom_complet,email')]);
+  const [{data:composants},{data:profils}]=await Promise.all([lireToutesLesPages(sb.from('composants').select('id,nom,code,reference,famille,unite,cmup').order('nom').order('id')),sb.from('profiles').select('id,nom_complet,email')]);
   window._stockComposantsCache=composants||[]; window._jmProfils=profils||[];
   const J=window._jm, fams=famillesPresentes('composant',(composants||[]).map(c=>c.famille)), R=window._chantiersRef||{projets:[]};
   // Filtre à saisie intuitive : on tape une partie du nom / code pour réduire la liste ; vide = tous
@@ -6178,7 +6183,7 @@ function jmExporterCsv(){
 async function openMouvementModal(presetType,presetComposantId,presetDepotId,presetProjetId){
   await Promise.all([chargerDepots(),chargerChantiersRef(true)]);
   let composants=window._stockComposantsCache;
-  if(!composants){ const {data}=await sb.from('composants').select('id,nom').order('nom'); composants=data||[]; }
+  if(!composants){ const {data}=await lireToutesLesPages(sb.from('composants').select('id,nom').order('nom').order('id')); composants=data||[]; }
   const facturesItems=await mvFacturesItems();
   const presetFacture=presetProjetId?(facturesCles(chantierNumFacture((window._chantiersRef?.projets||[]).find(p=>p.id===presetProjetId)||{}))[0]||''):'';
   openModal(`
@@ -6261,7 +6266,7 @@ async function commanderRupturesInterne(){
   window._ci.lignes=(window._rupturesCache||[]).map(c=>({composant_id:c.id,quantite:qteReappro(c)})); window._ci.e.motif='Réapprovisionnement des ruptures'; ciEditBody();
 }
 async function renderStockAlertes(el){
-  const {data}=await sb.from('composants').select('*').order('nom');
+  const {data}=await lireToutesLesPages(sb.from('composants').select('*').order('nom').order('id'));
   const ruptures=(data||[]).filter(c=>(+c.stock_actuel||0)<(+c.stock_min||0));
   const surstocks=(data||[]).filter(c=>c.stock_max!=null&&(+c.stock_actuel||0)>(+c.stock_max));
   refreshStockAlertesBadge();
@@ -6297,7 +6302,7 @@ async function renderStockValorisation(el){
   await Promise.all([chargerReferentiels(),chargerDepots(true)]);
   const depuis=new Date(Date.now()-365*86400000).toISOString();
   const [{data:comps,error},{data:stocks},{data:mvts}]=await Promise.all([
-    sb.from('composants').select('*').order('nom'),
+    lireToutesLesPages(sb.from('composants').select('*').order('nom').order('id')),
     sb.from('stocks_depot').select('depot_id,composant_id,quantite'),
     sb.from('mouvements_stock').select('composant_id,type,quantite,created_at').gte('created_at',depuis).order('created_at',{ascending:false}).limit(20000)
   ]);
@@ -6590,7 +6595,7 @@ async function renderStockInventaire(el){
   const depots=await chargerDepots(true);
   if(!window._inventaireDepot||!depots.some(d=>d.id===window._inventaireDepot)) window._inventaireDepot=depotPrincipalId();
   const [{data:composants},{data:stocks}]=await Promise.all([
-    sb.from('composants').select('*').order('famille,nom'),
+    lireToutesLesPages(sb.from('composants').select('*').order('famille,nom').order('id')),
     sb.from('stocks_depot').select('composant_id,quantite').eq('depot_id',window._inventaireDepot)
   ]);
   const qDepot=Object.fromEntries((stocks||[]).map(s=>[s.composant_id,+s.quantite||0]));
@@ -10034,7 +10039,7 @@ async function renderDevisEditorPage(el){
     sb.from('projets').select('id,libelle,client_id').order('created_at',{ascending:false}),
     sb.from('produits').select('*').order('nom'),
     sb.from('devis_categories').select('nom').order('nom'),
-    sb.from('composants').select('id,nom,unite,standing,prix_unitaire,prix_vente').order('nom')
+    lireToutesLesPages(sb.from('composants').select('id,nom,unite,standing,prix_unitaire,prix_vente').order('nom').order('id'))
   ]);
   window._devisComposantsCache=composantsRes.data||[];
   window._clientsCache=clientsRes.data||[];
@@ -13037,7 +13042,7 @@ async function comptaVariationStocks(){
   await chargerReferentiels();
   await comptaChargerReferentiel();
   const ex=exerciceActif(); if(!ex||ex.statut==='cloture') return;
-  const {data:comps}=await sb.from('composants').select('nom,type,famille,stock_actuel,cmup,prix_unitaire');
+  const {data:comps}=await lireToutesLesPages(sb.from('composants').select('nom,type,famille,stock_actuel,cmup,prix_unitaire').order('id'));
   const sf={}, variation={};
   (comps||[]).forEach(c=>{ const v=Math.max(0,+c.stock_actuel||0)*(+c.cmup||+c.prix_unitaire||0); if(v<=0) return; const k=comptesStockComposant(c); sf[k.stock]=(sf[k.stock]||0)+v; variation[k.stock]=k.variation; });
   const bal=await comptaCalculerBalance();
@@ -14357,7 +14362,7 @@ window._stockDepotFocus=window._stockDepotFocus||'';
 async function renderStockParDepot(el){
   const [depots,{data:composants},{data:stocks}]=await Promise.all([
     chargerDepots(true),
-    sb.from('composants').select('id,nom,famille,unite,cmup,stock_actuel,stock_min').order('famille').order('nom'),
+    lireToutesLesPages(sb.from('composants').select('id,nom,famille,unite,cmup,stock_actuel,stock_min').order('famille').order('nom').order('id')),
     sb.from('stocks_depot').select('depot_id,composant_id,quantite')
   ]);
   const map={}; (stocks||[]).forEach(s=>{ map[s.composant_id+'|'+s.depot_id]=+s.quantite||0; });
@@ -14437,7 +14442,7 @@ async function renderStockTransferts(el){
 async function renderTransfertEdit(el){
   const [depots,{data:composants},{data:stocks}]=await Promise.all([
     chargerDepots(true),
-    sb.from('composants').select('id,nom,unite,cmup').order('nom'),
+    lireToutesLesPages(sb.from('composants').select('id,nom,unite,cmup').order('nom').order('id')),
     sb.from('stocks_depot').select('depot_id,composant_id,quantite')
   ]);
   const map={}; (stocks||[]).forEach(s=>{ map[s.composant_id+'|'+s.depot_id]=+s.quantite||0; });
@@ -14788,7 +14793,7 @@ async function renderComptoir(el){
   const {data:stocksPdv}=await sb.from('stocks_depot').select('composant_id,quantite').eq('depot_id',pdv.depot_id);
   window._posStock=Object.fromEntries((stocksPdv||[]).map(s=>[s.composant_id,+s.quantite||0]));
   const [{data:composants,error},{data:clients},{data:caisses},{data:sessions},{data:produits}]=await Promise.all([
-    sb.from('composants').select('id,nom,code,type,famille,unite,standing,prix_unitaire,prix_vente,stock_actuel,reference,photo').order('nom'),
+    lireToutesLesPages(sb.from('composants').select('id,nom,code,type,famille,unite,standing,prix_unitaire,prix_vente,stock_actuel,reference,photo').order('nom').order('id')),
     sb.from('clients').select('id,nom,prenoms,telephone').order('nom'),
     sb.from('caisses').select('id,nom,compte_code').eq('actif',true).order('created_at'),
     sb.from('caisse_sessions').select('id,caisse_id').eq('statut','ouverte'),
