@@ -3726,6 +3726,7 @@ function matChantierHtml(rows,erreur,editable){
   const frs={};
   L.forEach(m=>{ const k=(m.fournisseur||'').trim()||'Non renseigné'; const f=frs[k]||(frs[k]={nom:k,n:0,total:0,paye:0}); f.n++; f.total+=montant(m); if(matEstPaye(m)) f.paye+=montant(m); });
   const parFrs=Object.values(frs).sort((a,b)=>b.total-a.total);
+  const PG=editable?listePage('scmat',L):{vis:L,pager:''};
   const kpi=(t,v,c,s)=>`<div class="card p-3"><div class="text-xs text-gray-400">${t}</div><div class="text-lg font-black ${c||''}">${v}</div>${s?`<div class="text-xs text-gray-400">${s}</div>`:''}</div>`;
   const badge=m=>/^Demande\s/i.test(m.statut_paiement||'')?`<span class="pill" style="color:#6d28d9;border-color:#6d28d9" title="${escapeHtml(m.statut_paiement)}">⏳ En validation</span>`:matEstPaye(m)?'<span class="pill" style="color:#059669;border-color:#059669">Payé</span>':'<span class="pill" style="color:#d97706;border-color:#d97706">À payer</span>';
   return `
@@ -3739,12 +3740,12 @@ function matChantierHtml(rows,erreur,editable){
     ${parFrs.length>1||(editable&&parFrs.length)?`<div class="overflow-x-auto mb-3"><table><thead><tr><th>Fournisseur</th><th class="text-right">Lignes</th><th class="text-right">Montant</th><th class="text-right">Payé</th><th class="text-right">Reste</th>${editable?'<th></th>':''}</tr></thead><tbody>
       ${parFrs.map(f=>`<tr><td>${escapeHtml(f.nom)}</td><td class="text-right">${f.n}</td><td class="text-right font-semibold">${money(f.total)}</td><td class="text-right">${money(f.paye)}</td><td class="text-right ${f.total-f.paye>0?'text-red-600':''}">${money(f.total-f.paye)}</td>${editable?`<td class="whitespace-nowrap"><button type="button" class="btn btn-outline text-xs" onclick="matDetailFrs(decodeURIComponent('${encodeURIComponent(f.nom)}'))">📋 Détail</button> ${f.nom!=='Non renseigné'&&f.total-f.paye>0?`<button type="button" class="btn btn-outline text-xs" onclick="matReglerModal('${editable}',decodeURIComponent('${encodeURIComponent(f.nom)}'))">💵 Régler à la caisse</button> <button type="button" class="btn btn-outline text-xs" title="Marquer payées les lignes couvertes par les sorties de caisse citant ce fournisseur" onclick="matRapprocherCaisse('${editable}',decodeURIComponent('${encodeURIComponent(f.nom)}'))">🔗 Rapprocher caisse</button>`:''}</td>`:''}</tr>`).join('')}
     </tbody></table></div>`:''}
-    <div class="overflow-x-auto mb-4"><table><thead><tr><th>#</th><th class="text-right">Qté</th><th>Désignation</th><th>Fournisseur</th><th class="text-right">P.U</th><th class="text-right">Montant</th><th>Paiement</th><th>Date paiement</th><th>Livraison</th>${editable?'<th></th>':''}</tr></thead><tbody>
-      ${L.map((m,i)=>`<tr><td class="text-xs text-gray-400">${m.ordre||i+1}</td><td class="text-right">${m.quantite==null?'—':fmtQte(+m.quantite)}</td>
+    <div class="tbl-scroll mb-4"><table><thead><tr><th>#</th><th class="text-right">Qté</th><th>Désignation</th><th>Fournisseur</th><th class="text-right">P.U</th><th class="text-right">Montant</th><th>Paiement</th><th>Date paiement</th><th>Livraison</th>${editable?'<th></th>':''}</tr></thead><tbody>
+      ${PG.vis.map((m,i)=>`<tr><td class="text-xs text-gray-400">${m.ordre||i+1}</td><td class="text-right">${m.quantite==null?'—':fmtQte(+m.quantite)}</td>
         <td>${escapeHtml(m.designation||'')}${m.code_article?` <span class="text-xs text-gray-400">(${escapeHtml(m.code_article)})</span>`:''}</td><td class="text-xs">${escapeHtml(m.fournisseur||'—')}</td>
         <td class="text-right">${m.prix_unitaire==null?'—':money(m.prix_unitaire)}</td><td class="text-right font-semibold">${money(montant(m))}</td>
         <td>${badge(m)}${m.statut_paiement&&/chq|cheq/i.test(m.statut_paiement)?' <span class="text-xs text-gray-400">chèque</span>':''}</td><td class="text-xs">${m.date_paiement?fmtDate(m.date_paiement):'—'}</td><td class="text-xs">${escapeHtml(m.livraison||'—')}</td>${editable?`<td class="whitespace-nowrap">${!matEstPaye(m)&&!/^Demande\s/i.test(m.statut_paiement||'')&&m.fournisseur?`<button type="button" title="Régler ce fournisseur à la caisse" onclick="matReglerModal('${editable}',decodeURIComponent('${encodeURIComponent(m.fournisseur)}'),'${m.id}')">💵</button> `:''}<button type="button" title="Modifier" onclick="matEditModal('${m.id}')">✏️</button> <button type="button" title="Supprimer" class="text-red-600" onclick="matSupprModal('${m.id}')">✕</button></td>`:''}</tr>`).join('')||'<tr><td colspan="10" class="text-gray-400 text-center p-3">Aucun matériel enregistré pour ce chantier.</td></tr>'}
-    </tbody>${L.length?`<tfoot><tr><th colspan="5" class="text-right">Total matériel</th><th class="text-right">${money(total)}</th><th colspan="${editable?4:3}"></th></tr></tfoot>`:''}</table></div>`;
+    </tbody>${L.length?`<tfoot><tr><th colspan="5" class="text-right">Total matériel</th><th class="text-right">${money(total)}</th><th colspan="${editable?4:3}"></th></tr></tfoot>`:''}</table></div>${PG.pager}`;
 }
 
 /* Modification / suppression d'une ligne de matériel avec motif obligatoire ; journal tenu par trigger SQL (sql/chantier_materiel_historique.sql) */
@@ -4325,79 +4326,112 @@ async function matAjoutModal(projetId){
 }
 
 /* Suivi du chantier : matériel de la fiche, bons de caisse et mouvements de stock rattachés au chantier */
-async function renderSuiviChantier(projetId){
-  const host=document.getElementById('suiviChantier'); if(!host) return;
-  const {data:dvs}=await sb.from('devis').select('id,code,libelle,statut,total,date_creation,version_number').eq('projet_id',projetId).eq('is_current',true).order('created_at');
-  const {data:fcs}=(dvs||[]).length?await sb.from('factures').select('id,code,devis_id,date_facture,total,statut').in('devis_id',dvs.map(d=>d.id)).order('date_facture'):{data:[]};
-  const {data:pays}=(fcs||[]).length?await sb.from('paiements').select('facture_id,montant').in('facture_id',fcs.map(f=>f.id)):{data:[]};
-  const payeF={}; (pays||[]).forEach(x=>{ payeF[x.facture_id]=(payeF[x.facture_id]||0)+(+x.montant||0); });
-  const fAct=(fcs||[]).filter(f=>f.statut!=='annulee');
-  const dAct=(dvs||[]).filter(d=>!['annule','refuse'].includes(d.statut));
-  const sDevis=dAct.reduce((t,d)=>t+(+d.total||0),0), sFact=fAct.reduce((t,f)=>t+(+f.total||0),0), sEnc=fAct.reduce((t,f)=>t+(payeF[f.id]||0),0);
-  const [{data:caisse,error:e1},{data:stock,error:e2},{data:mat,error:e3}]=await Promise.all([
+/* Suivi du chantier en onglets : chargement en parallèle (3 étapes au lieu d'une douzaine de requêtes successives),
+   données gardées en mémoire pour tous les onglets ; les modales lisent window._matLignes / _suiviCaisse / _stockLignes / _matNonRatt. */
+window._sc={id:null,tab:'synthese',D:null,demandesFait:false};
+async function scCharger(projetId){
+  const [rDv,rCai,rStk,rMat,rTrf,rPj]=await Promise.all([
+    sb.from('devis').select('id,code,libelle,statut,total,date_creation,version_number').eq('projet_id',projetId).eq('is_current',true).order('created_at'),
     sb.from('caisse_mouvements').select('*, caisses(nom)').eq('projet_id',projetId).order('date_mouvement',{ascending:false}),
     sb.from('mouvements_stock').select('*, composants(nom,unite,cmup,prix_vente)').eq('projet_id',projetId).order('created_at',{ascending:false}),
-    sb.from('chantier_materiel').select('*').eq('projet_id',projetId).order('ordre',{ascending:true})
+    sb.from('chantier_materiel').select('*').eq('projet_id',projetId).order('ordre',{ascending:true}),
+    sb.from('caisse_transferts_chantier').select('id,mouvement_id,ancien_projet_id,nouveau_projet_id,auteur_id,created_at,caisse_mouvements(numero,motif,montant,type,date_mouvement)').or(`nouveau_projet_id.eq.${projetId},ancien_projet_id.eq.${projetId}`).order('created_at',{ascending:false}),
+    sb.from('projets').select('*').eq('id',projetId).single(),
+    chargerChantiersRef()
   ]);
-  await chargerChantiersRef();
-  const {data:trf}=await sb.from('caisse_transferts_chantier').select('id,mouvement_id,ancien_projet_id,nouveau_projet_id,auteur_id,created_at,caisse_mouvements(numero,motif,montant,type,date_mouvement)').or(`nouveau_projet_id.eq.${projetId},ancien_projet_id.eq.${projetId}`).order('created_at',{ascending:false});
+  const dvs=rDv.data||[], caisse=rCai.data, stock=rStk.data, mat=rMat.data, trf=rTrf.data, pjS=rPj.data;
+  const e1=rCai.error, e2=rStk.error, e3=rMat.error;
+  const nFact=pjS?.n_facture||'', cles=[...new Set(facturesCles(nFact))];
   const auIds=[...new Set((trf||[]).map(x=>x.auteur_id).filter(Boolean))];
-  const {data:auPr}=auIds.length?await sb.from('profiles').select('id,nom_complet').in('id',auIds):{data:[]};
-  const auNom=id=>(auPr||[]).find(x=>x.id===id)?.nom_complet||'—';
+  const [rF,rPr,rC2,rS2]=await Promise.all([
+    dvs.length?sb.from('factures').select('id,code,devis_id,date_facture,total,statut').in('devis_id',dvs.map(d=>d.id)).order('date_facture'):{data:[]},
+    auIds.length?sb.from('profiles').select('id,nom_complet').in('id',auIds):{data:[]},
+    cles.length?sb.from('caisse_mouvements').select('*, caisses(nom)').is('projet_id',null).or(cles.map(k=>`motif.ilike.%${k}%,numero.ilike.%${k}%`).join(',')):{data:[]},
+    cles.length?sb.from('mouvements_stock').select('*, composants(nom,unite)').is('projet_id',null).or(cles.map(k=>`reference.ilike.%${k}%`).join(',')):{data:[]}
+  ]);
+  const fcs=rF.data||[], auPr=rPr.data||[], caisseN=rC2.data||[], stockN=rS2.data||[];
+  const {data:pays}=fcs.length?await sb.from('paiements').select('facture_id,montant').in('facture_id',fcs.map(f=>f.id)):{data:[]};
+  const payeF={}; (pays||[]).forEach(x=>{ payeF[x.facture_id]=(payeF[x.facture_id]||0)+(+x.montant||0); });
+  const fAct=fcs.filter(f=>f.statut!=='annulee'), dAct=dvs.filter(d=>!['annule','refuse'].includes(d.statut));
+  const sDevis=dAct.reduce((t,d)=>t+(+d.total||0),0), sFact=fAct.reduce((t,f)=>t+(+f.total||0),0), sEnc=fAct.reduce((t,f)=>t+(payeF[f.id]||0),0);
+  const auNom=id=>auPr.find(x=>x.id===id)?.nom_complet||'—';
   const trfDate=t=>new Date(t.created_at).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'});
   const trfEntrant={}; (trf||[]).filter(t=>t.nouveau_projet_id===projetId&&!trfEntrant[t.mouvement_id]).forEach(t=>{ trfEntrant[t.mouvement_id]=t; });
   const trfSortants=(trf||[]).filter(t=>t.ancien_projet_id===projetId&&t.nouveau_projet_id!==projetId);
-  const {data:pjS}=await sb.from('projets').select('*').eq('id',projetId).single();
-  const nFact=pjS?.n_facture||'', cles=[...new Set(facturesCles(nFact))];
-  let caisseN=[], stockN=[];
-  if(cles.length){   // mouvements non rattachés dont le n° / motif / référence contient le n° de facture du chantier
-    const [c2,s2]=await Promise.all([
-      sb.from('caisse_mouvements').select('*, caisses(nom)').is('projet_id',null).or(cles.map(k=>`motif.ilike.%${k}%,numero.ilike.%${k}%`).join(',')),
-      sb.from('mouvements_stock').select('*, composants(nom,unite)').is('projet_id',null).or(cles.map(k=>`reference.ilike.%${k}%`).join(','))]);
-    caisseN=c2.data||[]; stockN=s2.data||[];
-  }
-  window._matNonRatt={caisse:caisseN,stock:stockN};
-  if(e1||e2){ host.innerHTML=`<div class="text-sm text-gray-400">Suivi indisponible : ${escapeHtml((e1||e2).message)}</div>`; return; }
-  let matL=mat||[];
-  const enDem=matL.filter(m=>/^Demande\s/i.test(m.statut_paiement||''));
-  if(enDem.length){   // demandes de règlement : validée → « Payé » ; rejetée / annulée → à nouveau « À payer »
-    const nums=[...new Set(enDem.map(m=>m.statut_paiement.replace(/^Demande\s+/i,'').trim()))];
-    const {data:ds}=await sb.from('caisse_demandes').select('numero,statut,decide_le,decaisse_le').in('numero',nums);
-    let maj=false;
-    for(const m of enDem){
-      const d=(ds||[]).find(x=>x.numero===m.statut_paiement.replace(/^Demande\s+/i,'').trim()); if(!d) continue;
-      if(d.statut==='validee'){ await sb.from('chantier_materiel').update({statut_paiement:'Payé',date_paiement:String(d.decaisse_le||d.decide_le||new Date().toISOString()).slice(0,10)}).eq('id',m.id); maj=true; }
-      else if(d.statut==='rejetee'||d.statut==='annulee'){ await sb.from('chantier_materiel').update({statut_paiement:null,date_paiement:null}).eq('id',m.id); maj=true; }
-    }
-    if(maj){ const r=await sb.from('chantier_materiel').select('*').eq('projet_id',projetId).order('ordre',{ascending:true}); matL=r.data||matL; }
-  }
-  window._matLignes=matL; window._matProjet=projetId; window._stockLignes=stock||[];
-  const cm=[...(caisse||[]),...caisseN], ms=[...(stock||[]),...stockN];
-  window._suiviCaisse=cm;
-  const depenses=cm.filter(m=>m.type==='sortie').reduce((t,m)=>t+(+m.montant||0),0);
-  const recettes=cm.filter(m=>m.type==='entree').reduce((t,m)=>t+(+m.montant||0),0);
+  const matL=mat||[], cm=[...(caisse||[]),...caisseN], ms=[...(stock||[]),...stockN];
   const coutLigne=m=>-(+m.quantite||0)*(+m.cmup_apres||0);   // sortie = coût positif, retour = coût négatif
-  const materiaux=ms.reduce((t,m)=>t+coutLigne(m),0);
-  host.innerHTML=`
-    <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+  window._matNonRatt={caisse:caisseN,stock:stockN}; window._matLignes=matL; window._matProjet=projetId; window._stockLignes=stock||[]; window._suiviCaisse=cm;
+  return {projetId,dvs,fcs,payeF,sDevis,sFact,sEnc,caisse,stock,mat,e1,e2,e3,trf,auNom,trfDate,trfEntrant,trfSortants,pjS,nFact,cles,caisseN,stockN,matL,cm,ms,coutLigne,
+    depenses:cm.filter(m=>m.type==='sortie').reduce((t,m)=>t+(+m.montant||0),0),
+    recettes:cm.filter(m=>m.type==='entree').reduce((t,m)=>t+(+m.montant||0),0),
+    materiaux:ms.reduce((t,m)=>t+coutLigne(m),0)};
+}
+async function renderSuiviChantier(projetId,tab){
+  const host=document.getElementById('suiviChantier'); if(!host) return;
+  const S=window._sc;
+  if(S.id!==projetId){ S.id=projetId; S.tab='synthese'; S.D=null; S.demandesFait=false; ['scmat','sccai','scstk'].forEach(k=>{ window._lpg[k]=0; }); host.innerHTML='<div class="text-sm text-gray-400 p-3">Chargement du suivi…</div>'; }
+  if(tab) S.tab=tab;
+  const D=await scCharger(projetId); if(S.id!==projetId) return;
+  S.D=D;
+  if(D.e1||D.e2){ host.innerHTML=`<div class="text-sm text-gray-400">Suivi indisponible : ${escapeHtml((D.e1||D.e2).message)}</div>`; return; }
+  scAfficher();
+  if(S.tab==='materiel') scMajDemandes();
+}
+function scAfficher(){
+  const S=window._sc, D=S.D, host=document.getElementById('suiviChantier'); if(!host||!D) return;
+  const {projetId}=D;
+  const onglets=[['synthese','📊 Synthèse'],['materiel',`🧱 Matériel (${D.matL.length})`],['caisse',`💵 Caisse (${D.cm.length})`],['stock',`📦 Stock (${D.ms.length})`],['devis',`📄 Devis & factures (${D.dvs.length})`]];
+  host.innerHTML=`${scEntete(projetId)}
+    <div class="flex items-center gap-2 mb-3" style="overflow-x:auto">${onglets.map(([k,l])=>`<button class="fam-chip ${S.tab===k?'active':''}" onclick="scOnglet('${k}')">${l}</button>`).join('')}</div>
+    <div id="scCorps">${scTabHtml(S.tab,D)}</div>`;
+}
+function scOnglet(t){ window._sc.tab=t; scAfficher(); if(t==='materiel') scMajDemandes(); }
+LISTE_RENDER.scmat=LISTE_RENDER.sccai=LISTE_RENDER.scstk=()=>scAfficher(); LISTE_RENDER.scmat.host='suiviChantier';
+/* Demandes de règlement : validée → « Payé » ; rejetée / annulée → à nouveau « À payer » (à l'ouverture de l'onglet Matériel, hors chemin critique) */
+async function scMajDemandes(){
+  const S=window._sc; if(S.demandesFait||!S.D) return; S.demandesFait=true;
+  const enDem=S.D.matL.filter(m=>/^Demande\s/i.test(m.statut_paiement||'')); if(!enDem.length) return;
+  const nums=[...new Set(enDem.map(m=>m.statut_paiement.replace(/^Demande\s+/i,'').trim()))];
+  const {data:ds}=await sb.from('caisse_demandes').select('numero,statut,decide_le,decaisse_le').in('numero',nums);
+  let maj=false;
+  for(const m of enDem){
+    const d=(ds||[]).find(x=>x.numero===m.statut_paiement.replace(/^Demande\s+/i,'').trim()); if(!d) continue;
+    if(d.statut==='validee'){ await sb.from('chantier_materiel').update({statut_paiement:'Payé',date_paiement:String(d.decaisse_le||d.decide_le||new Date().toISOString()).slice(0,10)}).eq('id',m.id); maj=true; }
+    else if(d.statut==='rejetee'||d.statut==='annulee'){ await sb.from('chantier_materiel').update({statut_paiement:null,date_paiement:null}).eq('id',m.id); maj=true; }
+  }
+  if(maj) renderSuiviChantier(S.id);
+}
+function scEntete(projetId){ return `<div class="flex flex-wrap justify-between items-center gap-2 mb-3">
       <h2>📊 Suivi du chantier — matériel, caisse & stock</h2>
       <div class="flex gap-2"><button class="btn btn-outline" onclick="matAjoutModal('${projetId}')">🧱 Ajouter du matériel</button>
       <button class="btn btn-outline" onclick="matImprimer('${projetId}')">🖨 Imprimer le matériel</button>
       <button class="btn btn-outline" onclick="matHistoriqueModal('${projetId}')">🕘 Historique</button>
       <button class="btn btn-outline" onclick="openMouvementModal('sortie',null,null,'${projetId}')">📦 Sortie de stock pour ce chantier</button></div>
-    </div>
-    <div class="mb-3 text-sm flex flex-wrap items-center gap-2">🧾 N° de facture du chantier : <b>${escapeHtml(nFact||'non renseigné')}</b>
-      ${caisseN.length+stockN.length?`<span class="pill" style="color:#d97706;border-color:#d97706">${caisseN.length} mouvement(s) de caisse et ${stockN.length} de stock trouvés via ce n°</span><button class="btn btn-outline text-xs" onclick="rattacherMouvementsFacture('${projetId}')">🔗 Rattacher définitivement</button>`:(nFact?'<span class="text-xs text-gray-400">aucun mouvement non rattaché trouvé</span>':'<span class="text-xs text-gray-400">renseignez-le dans la fiche du chantier (haut de page)</span>')}
-    </div>
-    ${(()=>{ const src=sDevis>0?'devis':(pjS?.montant_marche!=null?'saisi':null), mm=src==='devis'?sDevis:(src==='saisi'?+pjS.montant_marche:null), cout=matL.reduce((t,m)=>t+(+m.montant||0),0);
-      if(mm===null) return `<div class="mb-3 text-xs text-amber-600">💰 Marché non défini — créer un devis pour ce chantier (ou, à défaut, saisir « Montant du marché » dans la fiche).</div>`;
-      const marge=mm-cout, pct=mm?Math.round(marge/mm*100):0;
-      return `<div class="grid sm:grid-cols-4 gap-3 mb-3">
-      <div class="card p-3"><div class="text-xs text-gray-400">Marché TTC</div><div class="text-lg font-black">${money(mm)}</div><div class="text-xs text-gray-400">${src==='devis'?'d’après le devis':'montant saisi (sans devis)'}</div></div>
-      <div class="card p-3"><div class="text-xs text-gray-400">Coût du matériel</div><div class="text-lg font-black">${money(cout)}</div></div>
-      <div class="card p-3"><div class="text-xs text-gray-400">Marge brute (marché − matériel)</div><div class="text-lg font-black ${marge<0?'text-red-600':'text-emerald-600'}">${money(marge)}</div><div class="text-xs text-gray-400">${pct} % du marché</div></div>
-      <div class="card p-3"><div class="text-xs text-gray-400">Reste à facturer</div><div class="text-lg font-black">${money(Math.max(0,mm-sFact))}</div></div></div>`; })()}
-    <div class="flex flex-wrap justify-between items-center gap-2 mb-1"><h3 class="font-semibold text-sm">📄 Devis & 🧾 factures du chantier</h3>
+    </div>`; }
+function scTabHtml(tab,D){
+  const {projetId,dvs,fcs,payeF,sDevis,sFact,sEnc,e3,trfEntrant,trfSortants,pjS,nFact,caisseN,stockN,matL,cm,ms,coutLigne,depenses,recettes,materiaux,auNom,trfDate}=D;
+  const pgCai=listePage('sccai',cm), pgStk=listePage('scstk',ms);
+  if(tab==='materiel') return `${matChantierHtml(matL,e3,projetId)}`;
+  if(tab==='caisse') return `<h3 class="font-semibold text-sm mb-1">💵 Mouvements de caisse (${cm.length})</h3>
+    <div class="tbl-scroll mb-4"><table><thead><tr><th>Date</th><th>Caisse</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
+      ${pgCai.vis.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.caisses?.nom||'—')}</td><td>${escapeHtml(m.numero||'—')}</td><td>${escapeHtml(m.motif||'')}${m.beneficiaire?' — '+escapeHtml(m.beneficiaire):''}${trfEntrant[m.id]?`<div class="text-[11px] text-amber-700">🔀 transféré ${trfEntrant[m.id].ancien_projet_id?'depuis '+escapeHtml(chantierLabel(trfEntrant[m.id].ancien_projet_id)):'(détaché d\'un chantier)'} le ${trfDate(trfEntrant[m.id])} par ${escapeHtml(auNom(trfEntrant[m.id].auteur_id))}</div>`:''}</td>
+        <td class="text-right font-semibold ${m.type==='entree'?'text-emerald-600':'text-red-600'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</td>
+        <td class="whitespace-nowrap"><button type="button" class="btn btn-outline text-xs" title="Transférer ce mouvement vers un autre chantier" onclick="caisseReaffecterModal('${m.id}','${projetId}')">🔀 Réaffecter</button></td></tr>`).join('')||'<tr><td colspan="6" class="text-gray-400 text-center p-3">Aucun bon de caisse rattaché. Rattachez-les depuis la caisse (bon d\'entrée / de sortie → « Chantier rattaché »).</td></tr>'}
+    </tbody></table></div>${pgCai.pager}
+    ${trfSortants.length?`<h3 class="font-semibold text-sm mb-1">🔀 Mouvements de caisse transférés hors de ce chantier (${trfSortants.length})</h3>
+    <div class="overflow-x-auto mb-4"><table><thead><tr><th>Mouvement</th><th>Motif</th><th class="text-right">Montant</th><th>Transféré vers</th><th>Le</th><th>Par</th></tr></thead><tbody>
+      ${trfSortants.map(t=>{ const mv=t.caisse_mouvements||{}; return `<tr><td>${escapeHtml(mv.numero||'—')}</td><td class="text-xs">${escapeHtml(mv.motif||'')}</td><td class="text-right">${mv.type==='entree'?'+':'−'} ${money(mv.montant)}</td><td class="text-xs">${t.nouveau_projet_id?escapeHtml(chantierLabel(t.nouveau_projet_id)):'<i>détaché</i>'}</td><td class="text-xs">${trfDate(t)}</td><td class="text-xs">${escapeHtml(auNom(t.auteur_id))}</td></tr>`; }).join('')}
+    </tbody></table></div>`:''}`;
+  if(tab==='stock') return `${stockValorisationHtml(ms)}
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-1"><h3 class="font-semibold text-sm">📦 Mouvements de stock (${ms.length})</h3><button class="btn btn-outline text-xs" onclick="stockHistoriqueModal('${projetId}')">🕘 Historique des modifications</button></div>
+    <div class="tbl-scroll"><table><thead><tr><th>Date</th><th>Composant</th><th>Type</th><th class="text-right">Quantité</th><th class="text-right">Coût</th><th>Motif / réf.</th><th></th></tr></thead><tbody>
+      ${pgStk.vis.map(m=>{ const t=STOCK_TYPE_LABELS[m.type]||{icon:'',label:m.type,color:'#6b7280'}; return `<tr><td class="text-xs">${new Date(m.created_at).toLocaleDateString('fr-FR')}</td><td>${escapeHtml(m.composants?.nom||'—')}</td>
+        <td><span class="pill" style="color:${t.color};border-color:${t.color}">${t.icon} ${t.label}</span></td>
+        <td class="text-right">${(+m.quantite).toFixed(2)} ${escapeHtml(m.composants?.unite||'')}</td><td class="text-right">${money(coutLigne(m))}</td>
+        <td class="text-xs">${escapeHtml(m.motif||'')}${m.reference?' · '+escapeHtml(m.reference):''}</td>
+        <td class="whitespace-nowrap">${m.projet_id===projetId&&!m.transfert_id?`<button type="button" title="Modifier ce mouvement" onclick="stockModifModal('${m.id}')">✏️</button>`:'<span class="text-[10px] text-gray-400" title="Rattaché via le n° de facture : rattachez-le définitivement pour le modifier">—</span>'}</td></tr>`; }).join('')||'<tr><td colspan="7" class="text-gray-400 text-center p-3">Aucun mouvement de stock rattaché.</td></tr>'}
+    </tbody></table></div>${pgStk.pager}`;
+  if(tab==='devis') return `<div class="flex flex-wrap justify-between items-center gap-2 mb-1"><h3 class="font-semibold text-sm">📄 Devis & 🧾 factures du chantier</h3>
       <button class="btn btn-outline text-xs" onclick="window._editId=null;window._devisDepuisProjet='${projetId}';showPage('devis-add')">+ Créer un devis pour ce chantier</button></div>
     <div class="grid sm:grid-cols-4 gap-3 mb-3">
       <div class="card p-3"><div class="text-xs text-gray-400">Devis (hors annulés)</div><div class="text-lg font-black">${money(sDevis)}</div></div>
@@ -4410,33 +4444,24 @@ async function renderSuiviChantier(projetId){
         return `<tr><td><a href="#" class="hover:underline" style="color:#4f46e5" onclick="window._editId='${d.id}';showPage('devis-view');return false;">${escapeHtml(d.code)}</a> <span class="text-xs text-gray-400">${escapeHtml(d.libelle||'')}</span></td>
         <td><span class="pill ${st.color}">${st.label}</span></td><td class="text-right font-semibold">${money(d.total)}</td>
         <td>${fl.map(f=>`<a href="#" class="text-xs hover:underline" style="color:#4f46e5" onclick="window._editId='${f.id}';showPage('facture-view');return false;">${escapeHtml(f.code)}</a> <span class="text-xs text-gray-400">${money(f.total)} · encaissé ${money(payeF[f.id]||0)} · ${(STATUT_FACTURE[f.statut]||{}).label||f.statut}</span>${f.statut!=='annulee'&&(+f.total||0)-(payeF[f.id]||0)>0?` <button type="button" class="btn btn-outline text-xs" onclick="ouvrirEncaissementModal('${f.id}',${(+f.total||0)-(payeF[f.id]||0)},'${projetId}')">💰 Encaisser</button>`:''}`).join('<br>')||'<span class="text-xs text-gray-400">aucune</span>'}</td></tr>`; }).join('')||'<tr><td colspan="4" class="text-gray-400 text-center p-3">Aucun devis lié. Créez-en un ou rattachez un devis existant (champ « Chantier » du devis).</td></tr>'}
-    </tbody></table></div>
-    ${matChantierHtml(matL,e3,projetId)}
+    </tbody></table></div>`;
+  return `<div class="mb-3 text-sm flex flex-wrap items-center gap-2">🧾 N° de facture du chantier : <b>${escapeHtml(nFact||'non renseigné')}</b>
+      ${caisseN.length+stockN.length?`<span class="pill" style="color:#d97706;border-color:#d97706">${caisseN.length} mouvement(s) de caisse et ${stockN.length} de stock trouvés via ce n°</span><button class="btn btn-outline text-xs" onclick="rattacherMouvementsFacture('${projetId}')">🔗 Rattacher définitivement</button>`:(nFact?'<span class="text-xs text-gray-400">aucun mouvement non rattaché trouvé</span>':'<span class="text-xs text-gray-400">renseignez-le dans la fiche du chantier (haut de page)</span>')}
+    </div>
+    ${(()=>{ const src=sDevis>0?'devis':(pjS?.montant_marche!=null?'saisi':null), mm=src==='devis'?sDevis:(src==='saisi'?+pjS.montant_marche:null), cout=matL.reduce((t,m)=>t+(+m.montant||0),0);
+      if(mm===null) return `<div class="mb-3 text-xs text-amber-600">💰 Marché non défini — créer un devis pour ce chantier (ou, à défaut, saisir « Montant du marché » dans la fiche).</div>`;
+      const marge=mm-cout, pct=mm?Math.round(marge/mm*100):0;
+      return `<div class="grid sm:grid-cols-4 gap-3 mb-3">
+      <div class="card p-3"><div class="text-xs text-gray-400">Marché TTC</div><div class="text-lg font-black">${money(mm)}</div><div class="text-xs text-gray-400">${src==='devis'?'d’après le devis':'montant saisi (sans devis)'}</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Coût du matériel</div><div class="text-lg font-black">${money(cout)}</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Marge brute (marché − matériel)</div><div class="text-lg font-black ${marge<0?'text-red-600':'text-emerald-600'}">${money(marge)}</div><div class="text-xs text-gray-400">${pct} % du marché</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Reste à facturer</div><div class="text-lg font-black">${money(Math.max(0,mm-sFact))}</div></div></div>`; })()}
     <div class="grid sm:grid-cols-4 gap-3 mb-4">
       <div class="card p-3"><div class="text-xs text-gray-400">Dépenses de caisse</div><div class="text-lg font-black text-red-600">${money(depenses)}</div></div>
       <div class="card p-3"><div class="text-xs text-gray-400">Encaissements (caisse)</div><div class="text-lg font-black text-emerald-600">${money(recettes)}</div></div>
       <div class="card p-3"><div class="text-xs text-gray-400">Matériaux sortis (au CMUP)</div><div class="text-lg font-black">${money(materiaux)}</div></div>
       <div class="card p-3"><div class="text-xs text-gray-400">Coût direct suivi</div><div class="text-lg font-black">${money(depenses+materiaux)}</div></div>
-    </div>
-    ${stockValorisationHtml(ms)}
-    <h3 class="font-semibold text-sm mb-1">💵 Mouvements de caisse (${cm.length})</h3>
-    <div class="overflow-x-auto mb-4"><table><thead><tr><th>Date</th><th>Caisse</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th><th></th></tr></thead><tbody>
-      ${cm.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.caisses?.nom||'—')}</td><td>${escapeHtml(m.numero||'—')}</td><td>${escapeHtml(m.motif||'')}${m.beneficiaire?' — '+escapeHtml(m.beneficiaire):''}${trfEntrant[m.id]?`<div class="text-[11px] text-amber-700">🔀 transféré ${trfEntrant[m.id].ancien_projet_id?'depuis '+escapeHtml(chantierLabel(trfEntrant[m.id].ancien_projet_id)):'(détaché d\'un chantier)'} le ${trfDate(trfEntrant[m.id])} par ${escapeHtml(auNom(trfEntrant[m.id].auteur_id))}</div>`:''}</td>
-        <td class="text-right font-semibold ${m.type==='entree'?'text-emerald-600':'text-red-600'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</td>
-        <td class="whitespace-nowrap"><button type="button" class="btn btn-outline text-xs" title="Transférer ce mouvement vers un autre chantier" onclick="caisseReaffecterModal('${m.id}','${projetId}')">🔀 Réaffecter</button></td></tr>`).join('')||'<tr><td colspan="6" class="text-gray-400 text-center p-3">Aucun bon de caisse rattaché. Rattachez-les depuis la caisse (bon d\'entrée / de sortie → « Chantier rattaché »).</td></tr>'}
-    </tbody></table></div>
-    ${trfSortants.length?`<h3 class="font-semibold text-sm mb-1">🔀 Mouvements de caisse transférés hors de ce chantier (${trfSortants.length})</h3>
-    <div class="overflow-x-auto mb-4"><table><thead><tr><th>Mouvement</th><th>Motif</th><th class="text-right">Montant</th><th>Transféré vers</th><th>Le</th><th>Par</th></tr></thead><tbody>
-      ${trfSortants.map(t=>{ const mv=t.caisse_mouvements||{}; return `<tr><td>${escapeHtml(mv.numero||'—')}</td><td class="text-xs">${escapeHtml(mv.motif||'')}</td><td class="text-right">${mv.type==='entree'?'+':'−'} ${money(mv.montant)}</td><td class="text-xs">${t.nouveau_projet_id?escapeHtml(chantierLabel(t.nouveau_projet_id)):'<i>détaché</i>'}</td><td class="text-xs">${trfDate(t)}</td><td class="text-xs">${escapeHtml(auNom(t.auteur_id))}</td></tr>`; }).join('')}
-    </tbody></table></div>`:''}
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-1"><h3 class="font-semibold text-sm">📦 Mouvements de stock (${ms.length})</h3><button class="btn btn-outline text-xs" onclick="stockHistoriqueModal('${projetId}')">🕘 Historique des modifications</button></div>
-    <div class="overflow-x-auto"><table><thead><tr><th>Date</th><th>Composant</th><th>Type</th><th class="text-right">Quantité</th><th class="text-right">Coût</th><th>Motif / réf.</th><th></th></tr></thead><tbody>
-      ${ms.map(m=>{ const t=STOCK_TYPE_LABELS[m.type]||{icon:'',label:m.type,color:'#6b7280'}; return `<tr><td class="text-xs">${new Date(m.created_at).toLocaleDateString('fr-FR')}</td><td>${escapeHtml(m.composants?.nom||'—')}</td>
-        <td><span class="pill" style="color:${t.color};border-color:${t.color}">${t.icon} ${t.label}</span></td>
-        <td class="text-right">${(+m.quantite).toFixed(2)} ${escapeHtml(m.composants?.unite||'')}</td><td class="text-right">${money(coutLigne(m))}</td>
-        <td class="text-xs">${escapeHtml(m.motif||'')}${m.reference?' · '+escapeHtml(m.reference):''}</td>
-        <td class="whitespace-nowrap">${m.projet_id===projetId&&!m.transfert_id?`<button type="button" title="Modifier ce mouvement" onclick="stockModifModal('${m.id}')">✏️</button>`:'<span class="text-[10px] text-gray-400" title="Rattaché via le n° de facture : rattachez-le définitivement pour le modifier">—</span>'}</td></tr>`; }).join('')||'<tr><td colspan="7" class="text-gray-400 text-center p-3">Aucun mouvement de stock rattaché.</td></tr>'}
-    </tbody></table></div>`;
+    </div>`;
 }
 
 /* ============================== ÉTAT DE SUIVI CHANTIER (matériel & dépenses) ==============================
