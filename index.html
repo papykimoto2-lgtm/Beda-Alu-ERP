@@ -174,6 +174,19 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
   @keyframes cycbar{to{width:92%}}
   .cyc-sk{height:14px;border-radius:6px;margin-bottom:10px;background:linear-gradient(90deg,#eef2ff 25%,#f5f3ff 50%,#eef2ff 75%);background-size:200% 100%;animation:cycsk 1.2s infinite}
   @keyframes cycsk{to{background-position:-200% 0}}
+  /* Parcours comptable en étapes encadrées (modèle Menko Immo) */
+  .etapes{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+  .etape{position:relative;flex:1 1 150px;display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;transition:border-color .18s,box-shadow .18s}
+  .etape:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(109,40,217,.10)}
+  .etape.cur{border-color:var(--accent);background:#fff;box-shadow:0 0 0 1px var(--accent),0 2px 10px rgba(109,40,217,.15)}
+  .etape-hd{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:var(--accent-2)}
+  .etape-num{flex:0 0 auto;width:18px;height:18px;border-radius:50%;background:var(--accent);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;line-height:1}
+  .etape-btns{display:flex;flex-wrap:wrap;gap:6px}
+  .etape-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid #d9dee8;border-radius:8px;background:#fff;color:#334155;cursor:pointer;transition:all .15s}
+  .etape-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .etape-btn.active{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 2px 8px rgba(109,40,217,.28)}
+  .etape-btn i{font-style:normal;font-size:13px;line-height:1}
+  @media (max-width:760px){.etape{flex:1 1 100%}}
   /* Longues listes : hauteur limitée, en-tête et total fixes */
   .tbl-scroll{max-height:62vh;overflow:auto}
   .tbl-scroll thead th{position:sticky;top:0;z-index:2;background:#f8fafc;box-shadow:0 1px 0 #e2e8f0}
@@ -13072,14 +13085,20 @@ async function comptaRattraperVentes(){
 }
 /* ---------- Tableau de bord Comptabilité (cycle Ouverture → Saisie → Contrôle → Visa → États → Clôture) ---------- */
 const COMPTA_CYCLE=[
-  {icon:'📊',label:'SYNTHÈSE',items:[{v:'dashboard',label:'Tableau de bord'}]},
-  {icon:'①',label:'OUVERTURE',items:[{v:'plan_comptable',label:'Plan comptable'},{v:'bilan_ouverture',label:"Bilan d'ouverture",action:"comptaOuvrirBilanOuverture()"}]},
-  {icon:'②',label:'SAISIE',items:[{v:'journal',label:'Journal'},{v:'automatismes',label:'⚡ Automatismes'}]},
-  {icon:'③',label:'CONTRÔLE',items:[{v:'grand_livre',label:'Grand livre'},{v:'balance',label:'Balance'},{v:'tiers',label:'Comptes tiers'},{v:'ventilation_caisse',label:'Ventilation caisse'}]},
-  {icon:'④',label:'VISA',items:[{v:'validation',label:'Validation'}]},
-  {icon:'⑤',label:'ÉTATS',items:[{v:'bilan',label:'Bilan'},{v:'resultat',label:'Compte de résultat'}]},
-  {icon:'⑥',label:'CLÔTURE',items:[{v:'cloture',label:'Clôture'}]}
+  {icon:'📊',num:'★',label:'SYNTHÈSE',items:[{v:'dashboard',label:'Tableau de bord'}]},
+  {icon:'①',num:'1',label:'OUVERTURE',items:[{v:'plan_comptable',label:'Plan comptable'},{v:'bilan_ouverture',label:"Bilan d'ouverture",action:"comptaOuvrirBilanOuverture()"}]},
+  {icon:'②',num:'2',label:'SAISIE',items:[{v:'journal',label:'Journal'},{v:'automatismes',label:'⚡ Automatismes'}]},
+  {icon:'③',num:'3',label:'CONTRÔLE',items:[{v:'grand_livre',label:'Grand livre'},{v:'balance',label:'Balance'},{v:'tiers',label:'Comptes tiers'},{v:'ventilation_caisse',label:'Ventilation caisse'}]},
+  {icon:'④',num:'4',label:'VISA',items:[{v:'validation',label:'Validation'}]},
+  {icon:'⑤',num:'5',label:'ÉTATS',items:[{v:'bilan',label:'Bilan'},{v:'resultat',label:'Compte de résultat'}]},
+  {icon:'⑥',num:'6',label:'CLÔTURE',items:[{v:'cloture',label:'Clôture'}]}
 ];
+const COMPTA_ICONES={dashboard:'📊',plan_comptable:'📒',bilan_ouverture:'🆕',journal:'📓',automatismes:'⚡',grand_livre:'📚',balance:'⚖️',tiers:'👥',ventilation_caisse:'🪙',validation:'🖊️',bilan:'🧾',resultat:'📈',cloture:'🔒'};
+function comptaMajMenu(){   // met à jour l'étape courante et le bouton actif sans reconstruire le menu
+  const v=window._compta.cycleView;
+  document.querySelectorAll('#comptaEtapes .etape-btn').forEach(b=>b.classList.toggle('active',b.dataset.v===v));
+  document.querySelectorAll('#comptaEtapes .etape').forEach(e=>e.classList.toggle('cur',!!e.querySelector('.etape-btn.active')));
+}
 async function renderComptabilite(el){
   await comptaChargerReferentiel();
   if(!window._compta.cycleView) window._compta.cycleView='dashboard';
@@ -13092,10 +13111,10 @@ async function renderComptabilite(el){
           <button class="btn btn-primary" onclick="openEcritureModal()">+ Écriture</button>
         </div>
       </div>
-      <div class="grid sm:grid-cols-3 lg:grid-cols-7 gap-3">
-        ${COMPTA_CYCLE.map(block=>`<div class="card p-3">
-          <div class="text-xs font-bold text-gray-400 mb-2">${block.icon} ${block.label}</div>
-          ${block.items.map(it=>`<button class="block w-full text-left text-sm py-1 hover:text-indigo-600 ${window._compta.cycleView===it.v?'text-indigo-600 font-semibold':''}" onclick="${it.action||`window._compta.cycleView='${it.v}';comptaRenderCycleView()`}">${it.label}</button>`).join('')}
+      <div class="etapes" id="comptaEtapes">
+        ${COMPTA_CYCLE.map(block=>`<div class="etape ${block.items.some(it=>it.v===window._compta.cycleView)?'cur':''}">
+          <div class="etape-hd"><span class="etape-num">${block.num||block.icon}</span>${block.label}</div>
+          <div class="etape-btns">${block.items.map(it=>`<button class="etape-btn ${window._compta.cycleView===it.v?'active':''}" data-v="${it.v}" onclick="${it.action||`window._compta.cycleView='${it.v}';comptaRenderCycleView()`}"><i>${COMPTA_ICONES[it.v]||'•'}</i>${it.label.replace(/^[^\p{L}\p{N}]+/u,'')}</button>`).join('')}</div>
         </div>`).join('')}
       </div>
     </div>
@@ -13105,6 +13124,7 @@ async function renderComptabilite(el){
 async function comptaRenderCycleView(){
   const host=document.getElementById('comptaCycleContent');
   if(!host) return;
+  comptaMajMenu();
   const C=window._compta; C._cache=C._cache||{};
   const lib=(COMPTA_CYCLE.flatMap(b=>b.items).find(i=>i.v===C.cycleView)||{}).label||'écran';
   const cle=[C.cycleView,C.annee,C.cycleView==='tiers'?JSON.stringify(C.tiersFiltre||{}):''].join('|');
