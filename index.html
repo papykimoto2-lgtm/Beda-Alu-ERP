@@ -3881,7 +3881,7 @@ async function prevBudgetCharger(){
   (mv||[]).forEach(m=>{
     if(/^TRF/i.test(m.numero||'')) return;
     const mk=String(m.date_mouvement).slice(0,7); if(!tous.includes(mk)) return;
-    const code=m.compte_ventile||(regles||[]).find(r=>(m.motif||'').toLowerCase().includes(String(r.mot_cle).toLowerCase()))?.compte_code||'';
+    const code=m.compte_ventile||reglesTrouver(m.motif,regles)?.compte_code||'';
     const cle=code?code.slice(0,3):'—';
     if(cle==='—'&&mk!==courant){ nonClasse.n++; nonClasse.montant+=+m.montant||0; }
     const lib=cle==='—'?'Non classé (à ventiler)':((compteByCode(cle)||{}).libelle?`${cle} — ${compteByCode(cle).libelle}`:compteLabel(code));
@@ -13243,6 +13243,13 @@ async function comptaRenderCycleView(){
 }
 
 /* Lecture complète d'une requête par pages de 1000 lignes (limite PostgREST), plafonnée pour protéger le navigateur */
+/* ---------- Règles de ventilation : correspondance normalisée (accents/casse), mot-clé le plus long prioritaire ---------- */
+function reglesNorm(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+function reglesTrouver(motif,regles){
+  const m=reglesNorm(motif); let best=null,len=0;
+  for(const r of (regles||[])){ const k=reglesNorm(r.mot_cle).trim(); if(k.length>len && m.includes(k)){ best=r; len=k.length; } }
+  return best;
+}
 async function lireToutParPages(construire,max=20000){
   const out=[]; for(let d=0;d<max;d+=1000){ const {data,error}=await construire().range(d,d+999); if(error) throw error; out.push(...(data||[])); if((data||[]).length<1000) break; }
   return out;
@@ -13305,7 +13312,7 @@ async function comptaRenderVentilationCaisse(host){
     <div class="card overflow-x-auto">
       <table><thead><tr><th>Date</th><th>Caisse</th><th>N°</th><th>Type</th><th>Motif</th><th class="text-right">Montant</th><th>Compte de contrepartie</th><th></th></tr></thead>
       <tbody>${affiches.map(m=>{
-        const suggestion=(regles||[]).find(r=>m.motif.toLowerCase().includes(String(r.mot_cle).toLowerCase()));
+        const suggestion=reglesTrouver(m.motif,regles);
         return `<tr>
         <td>${fmtDate(m.date_mouvement)}</td>
         <td>${escapeHtml(m.caisses?.nom||'—')}</td>
@@ -13570,7 +13577,7 @@ async function caisseSauverBon(type,sessionId){
   const {caisse}=window._caisseDetailCache;
   // Compte d'imputation : choisi sur le bon, sinon déduit des règles de ventilation (mot-clé du motif)
   let compteImputation=document.getElementById('bonCompte')?.value||'';
-  if(!compteImputation){ const {data:regles}=await sb.from('caisse_regles_ventilation').select('*'); compteImputation=(regles||[]).find(r=>motif.toLowerCase().includes(String(r.mot_cle).toLowerCase()))?.compte_code||''; }
+  if(!compteImputation){ const {data:regles}=await sb.from('caisse_regles_ventilation').select('*'); compteImputation=reglesTrouver(motif,regles)?.compte_code||''; }
   if(compteImputation && compteEstRegroupement(compteImputation)) compteImputation='';
   if(bonExigeValidation(montant,false)){
     // Circuit DG : demande soumise à validation — le bon n'entre dans le solde qu'une fois approuvé
@@ -13812,7 +13819,7 @@ async function caisseOuvrirVentilerModal(mvtId,contexte){
     sb.from('caisse_mouvements').select('*, caisses(compte_code,nom)').eq('id',mvtId).single()
   ]);
   if(!mvt){ toast('Mouvement introuvable.','error'); return; }
-  const suggestion=(regles||[]).find(r=>mvt.motif.toLowerCase().includes(String(r.mot_cle).toLowerCase()));
+  const suggestion=reglesTrouver(mvt.motif,regles);
   window._ventilationCourante={mvt,contexte};
   openModal(`
     <h3 class="font-bold text-lg mb-4">Ventiler le mouvement</h3>
@@ -13881,11 +13888,11 @@ async function caisseVentilationAutomatique(){
     let q=sb.from('caisse_mouvements').select('*, caisses(compte_code,nom), caisse_sessions!inner(statut)').eq('caisse_sessions.statut','cloturee').eq('statut','a_ventiler').gte('date_mouvement',f.debut||'1900-01-01').lte('date_mouvement',f.fin||'2999-12-31').order('date_mouvement').order('id');
     if(f.caisseId) q=q.eq('caisse_id',f.caisseId); return q; }); }
   catch(e){ toast(e.message||String(e),'error'); return; }
-  const aTraiter=eligibles.filter(m=>regles.some(r=>m.motif.toLowerCase().includes(String(r.mot_cle).toLowerCase())));
+  const aTraiter=eligibles.filter(m=>reglesTrouver(m.motif,regles));
   if(aTraiter.length>200 && !confirm(`${aTraiter.length} mouvements vont être ventilés un par un : cela peut prendre plusieurs minutes. Continuer ?`)) return;
   let nbOk=0,nbEchec=0;
   for(const [i,m] of aTraiter.entries()){
-    const regle=regles.find(r=>m.motif.toLowerCase().includes(String(r.mot_cle).toLowerCase()));
+    const regle=reglesTrouver(m.motif,regles);
     const res=await caisseExecuterVentilation(m,regle.compte_code,false);
     if(res.ok) nbOk++; else nbEchec++;
     if(aTraiter.length>50 && (i+1)%25===0) toast(`Ventilation… ${i+1} / ${aTraiter.length}`);
@@ -13941,48 +13948,57 @@ async function caisseSupprimerRegle(id){
   toast('Règle supprimée.');
   await caisseOuvrirConfigRegles();
 }
-/* ---------- Génération de règles depuis l'historique déjà ventilé ---------- */
+/* ---------- Génération de règles depuis les libellés des mouvements déjà ventilés ---------- */
 window._crhSuggestions=window._crhSuggestions||[];
+const CRH_STOP=new Set(['les','des','pour','par','sur','sous','aux','une','dans','avec','sans','chez','paiement','achat','achats','reglement','facture','bon','sortie','entree','caisse','fcfa','frais','date','mois','semaine','jour','nbre','nombre']);
+function crhCandidats(motif){
+  const t=reglesNorm(motif).split(/[^a-z0-9]+/).filter(w=>w.length>=3&&!/\d/.test(w)&&!CRH_STOP.has(w));
+  const c=new Set(t); for(let i=0;i<t.length-1;i++) c.add(t[i]+' '+t[i+1]); return [...c];
+}
 async function caisseGenererReglesHistorique(){
-  const [{data:mvts},{data:reglesExistantes}]=await Promise.all([
-    sb.from('caisse_mouvements').select('motif,compte_ventile').eq('statut','ventile'),
-    sb.from('caisse_regles_ventilation').select('mot_cle')
-  ]);
-  const motsCouverts=new Set((reglesExistantes||[]).map(r=>String(r.mot_cle).toLowerCase()));
+  toast('Analyse de l\'historique…');
+  let mvts,aVent,regles;
+  try{
+    mvts=await lireToutParPages(()=>sb.from('caisse_mouvements').select('id,motif,compte_ventile').eq('statut','ventile').is('transfert_id',null).not('compte_ventile','is',null).order('id'));
+    aVent=await lireToutParPages(()=>sb.from('caisse_mouvements').select('id,motif').eq('statut','a_ventiler').order('id'));
+    ({data:regles}=await sb.from('caisse_regles_ventilation').select('mot_cle'));
+  }catch(e){ toast(e.message||String(e),'error'); return; }
+  const existants=(regles||[]).map(r=>reglesNorm(r.mot_cle).trim()).filter(Boolean);
   const stats={};
-  (mvts||[]).forEach(m=>{
-    if(!m.compte_ventile) return;
-    const motCle=(m.motif.split(/\s+/)[0]||'').trim();
-    if(!motCle||motCle.length<3) return;
-    if(motsCouverts.has(motCle.toLowerCase())) return;
-    stats[motCle]=stats[motCle]||{};
-    stats[motCle][m.compte_ventile]=(stats[motCle][m.compte_ventile]||0)+1;
-  });
-  window._crhSuggestions=Object.keys(stats).map(motCle=>{
-    const comptes=stats[motCle];
-    const best=Object.keys(comptes).sort((a,b)=>comptes[b]-comptes[a])[0];
-    const total=Object.values(comptes).reduce((s,n)=>s+n,0);
-    return {motCle,compte:best,occurrences:comptes[best],total,confiance:comptes[best]/total};
-  }).filter(s=>s.occurrences>=2).sort((a,b)=>b.occurrences-a.occurrences).slice(0,80);
+  mvts.forEach(m=>{ crhCandidats(m.motif).forEach(k=>{ const o=stats[k]=stats[k]||{}; o[m.compte_ventile]=(o[m.compte_ventile]||0)+1; }); });
+  const aVentNorm=aVent.map(m=>reglesNorm(m.motif));
+  let sugg=Object.keys(stats).map(motCle=>{
+    const cs=stats[motCle]; const best=Object.keys(cs).sort((a,b)=>cs[b]-cs[a])[0];
+    const total=Object.values(cs).reduce((x,n)=>x+n,0);
+    return {motCle,compte:best,occurrences:cs[best],total,confiance:cs[best]/total,impact:aVentNorm.filter(t=>t.includes(motCle)).length};
+  }).filter(x=>x.occurrences>=2&&x.confiance>=0.6&&!existants.some(e=>x.motCle.includes(e)));
+  // bigramme redondant : écarté si l'un de ses mots est déjà une suggestion du même compte
+  const uni=new Map(sugg.filter(x=>!x.motCle.includes(' ')).map(x=>[x.motCle,x]));
+  sugg=sugg.filter(x=>!x.motCle.includes(' ')||!x.motCle.split(' ').some(w=>uni.get(w)&&uni.get(w).compte===x.compte));
+  window._crhSuggestions=sugg.sort((a,b)=>String(a.compte).localeCompare(String(b.compte))||b.occurrences-a.occurrences).slice(0,300);
+  window._crhStats={nbHist:mvts.length,nbAV:aVent.length};
   openModal(caisseCrhModalHtml());
 }
+function crhToggleCompte(compte,on){ (window._crhSuggestions||[]).forEach((s,i)=>{ if(s.compte===compte){ const cb=document.getElementById('crh_'+i); if(cb) cb.checked=on; } }); }
 function caisseCrhModalHtml(){
-  const sugg=window._crhSuggestions||[];
+  const sugg=window._crhSuggestions||[], st=window._crhStats||{};
+  let compteCourant=null;
+  const lignes=sugg.map((s,idx)=>{
+    const ent=s.compte!==compteCourant?(compteCourant=s.compte,`<tr class="bg-gray-50"><td colspan="6" class="font-bold text-xs">${escapeHtml(compteLabel(s.compte))} <a class="text-indigo-600 cursor-pointer ml-2" onclick="crhToggleCompte('${escapeHtml(s.compte)}',true)">tout cocher</a> · <a class="text-gray-500 cursor-pointer" onclick="crhToggleCompte('${escapeHtml(s.compte)}',false)">décocher</a></td></tr>`):'';
+    return ent+`<tr>
+      <td><input type="checkbox" id="crh_${idx}" ${s.confiance>=0.8?'checked':''}></td>
+      <td><input id="crhk_${idx}" value="${escapeHtml(s.motCle)}" class="border rounded px-2 py-1 text-sm w-40"></td>
+      <td>${escapeHtml(compteLabel(s.compte))}</td>
+      <td class="text-right">${s.occurrences} / ${s.total}</td>
+      <td class="text-right ${s.confiance>=0.8?'text-emerald-600':'text-amber-600'}">${Math.round(s.confiance*100)}%</td>
+      <td class="text-right">${s.impact?`<b>${s.impact}</b>`:'—'}</td></tr>`; }).join('');
   return `
-    <h3 class="font-bold text-lg mb-4">🧠 Générer des règles depuis l'historique</h3>
-    ${!sugg.length
-      ? `<p class="text-sm text-gray-500 mb-4">Aucune règle exploitable trouvée (historique insuffisant, ou déjà couvert par les règles existantes).</p>`
-      : `<p class="text-xs text-gray-500 mb-3">${sugg.length} règle(s) suggérée(s) à partir des mouvements déjà ventilés manuellement — décochez celles à écarter.</p>
-      <div class="card overflow-x-auto max-h-80 overflow-y-auto mb-4">
-        <table><thead><tr><th></th><th>Mot-clé</th><th>Compte proposé</th><th class="text-right">Occurrences</th><th class="text-right">Confiance</th></tr></thead>
-        <tbody>${sugg.map((s,idx)=>`<tr>
-          <td><input type="checkbox" id="crh_${idx}" ${s.confiance>=0.7?'checked':''}></td>
-          <td>${escapeHtml(s.motCle)}</td>
-          <td>${compteLabel(s.compte)}</td>
-          <td class="text-right">${s.occurrences} / ${s.total}</td>
-          <td class="text-right ${s.confiance>=0.7?'text-emerald-600':'text-amber-600'}">${Math.round(s.confiance*100)}%</td>
-        </tr>`).join('')}</tbody></table>
-      </div>`}
+    <h3 class="font-bold text-lg mb-2">🧠 Générer des règles depuis les libellés</h3>
+    <p class="text-xs text-gray-500 mb-3">Analyse de ${st.nbHist||0} mouvements ventilés. Mots et couples de mots du motif → compte le plus fréquent (≥ 2 occurrences, ≥ 60 % de fiabilité). « Impact » = mouvements encore à ventiler concernés (${st.nbAV||0}). Mot-clé modifiable.</p>
+    ${!sugg.length?`<p class="text-sm text-gray-500 mb-4">Aucune règle exploitable (historique insuffisant ou déjà couvert).</p>`:`
+    <div class="card overflow-x-auto max-h-96 overflow-y-auto mb-4">
+      <table><thead><tr><th></th><th>Mot-clé</th><th>Compte</th><th class="text-right">Occ.</th><th class="text-right">Fiabilité</th><th class="text-right">Impact</th></tr></thead>
+      <tbody>${lignes}</tbody></table></div>`}
     <div class="flex justify-end gap-2">
       <button class="btn btn-outline" onclick="closeModal()">Fermer</button>
       ${sugg.length?`<button class="btn btn-primary" onclick="caisseGenererReglesHistoriqueAppliquer()">Ajouter les règles cochées</button>`:''}
@@ -13990,17 +14006,18 @@ function caisseCrhModalHtml(){
 }
 async function caisseGenererReglesHistoriqueAppliquer(){
   const sugg=window._crhSuggestions||[];
-  let n=0;
-  for(let idx=0; idx<sugg.length; idx++){
-    const cb=document.getElementById('crh_'+idx);
-    if(!cb||!cb.checked) continue;
-    const s=sugg[idx];
-    const {data:existe}=await sb.from('caisse_regles_ventilation').select('id').ilike('mot_cle',s.motCle).maybeSingle();
-    if(existe) continue;
-    const {error}=await sb.from('caisse_regles_ventilation').insert({mot_cle:s.motCle,compte_code:s.compte});
-    if(!error) n++;
-  }
-  toast(`✅ ${n} règle(s) ajoutée(s) à la ventilation automatique.`);
+  const {data:ex}=await sb.from('caisse_regles_ventilation').select('mot_cle');
+  const deja=new Set((ex||[]).map(r=>reglesNorm(r.mot_cle).trim()));
+  const lignes=[];
+  sugg.forEach((s,i)=>{
+    const cb=document.getElementById('crh_'+i); if(!cb||!cb.checked) return;
+    const k=reglesNorm(document.getElementById('crhk_'+i)?.value||s.motCle).trim();
+    if(k.length<3||deja.has(k)) return; deja.add(k); lignes.push({mot_cle:k,compte_code:s.compte});
+  });
+  if(!lignes.length){ toast('Aucune règle à ajouter.','error'); return; }
+  const {error}=await sb.from('caisse_regles_ventilation').insert(lignes);
+  if(error){ toast(error.message,'error'); return; }
+  toast(`✅ ${lignes.length} règle(s) ajoutée(s). Lancez « ⚡ Ventilation automatique ».`);
   closeModal();
   comptaRenderCycleView();
 }
