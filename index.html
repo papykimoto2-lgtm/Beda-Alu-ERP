@@ -174,6 +174,10 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
   @keyframes cycbar{to{width:92%}}
   .cyc-sk{height:14px;border-radius:6px;margin-bottom:10px;background:linear-gradient(90deg,#eef2ff 25%,#f5f3ff 50%,#eef2ff 75%);background-size:200% 100%;animation:cycsk 1.2s infinite}
   @keyframes cycsk{to{background-position:-200% 0}}
+  /* Longues listes : hauteur limitée, en-tête et total fixes */
+  .tbl-scroll{max-height:62vh;overflow:auto}
+  .tbl-scroll thead th{position:sticky;top:0;z-index:2;background:#f8fafc;box-shadow:0 1px 0 #e2e8f0}
+  .tbl-scroll tfoot th,.tbl-scroll tfoot td{position:sticky;bottom:0;z-index:2;background:#f1f5f9;box-shadow:0 -1px 0 #e2e8f0}
   /* Formulaires lisibles (inspiré ANGELS-GROUP champs.css) */
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not([type=hidden]),select,textarea{border:1.5px solid #9ca3af;border:1.5px solid color-mix(in srgb,#111827 38%,#fff);background:#faf8ff;background:color-mix(in srgb,var(--accent) 4%,#fff);border-radius:10px;min-height:40px;transition:border-color .15s,box-shadow .15s,background .15s}
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not([type=hidden]):hover,select:hover,textarea:hover{border-color:var(--accent)}
@@ -11766,11 +11770,25 @@ function validerSelection(){
 /* ---------- Journal / listing des écritures ---------- */
 /* Le serveur plafonne chaque réponse à 1000 lignes : sans pagination, états et listes seraient tronqués en silence.
    filtres.page (0…) + filtres.taille → une page (le total est dans window._comptaTotalEcritures) ; sinon tout, par blocs de 1000. */
+/* Recherche instantanée dans un tableau déjà affiché (sans accent ni casse) : masque les lignes sans correspondance */
+function tblRecherche(zone,ph){
+  return `<span class="inline-flex items-center gap-2"><input style="width:230px" placeholder="🔎 ${ph||'Rechercher…'}" oninput="tblFiltrer('${zone}',this.value,this)"><span class="text-xs text-gray-400" data-nb="${zone}"></span></span>`;
+}
+function tblFiltrer(zone,v,inp){
+  clearTimeout(window._tfT); window._tfT=setTimeout(()=>{
+    const z=document.getElementById(zone); if(!z) return;
+    const n=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(), t=n(v).trim().split(/\s+/).filter(Boolean);
+    let vis=0, tot=0;
+    z.querySelectorAll('tbody tr').forEach(tr=>{ if(tr.children.length<2){ return; } tot++; const ok=!t.length||t.every(m=>n(tr.textContent).includes(m)); tr.style.display=ok?'':'none'; if(ok) vis++; });
+    const c=document.querySelector('[data-nb="'+zone+'"]'); if(c) c.textContent=t.length?vis+' / '+tot+' ligne(s)':'';
+  },150);
+}
 async function comptaChargerEcritures(filtres){
   filtres=filtres||{};
   const mk=()=>{ let q=sb.from('compta_ecritures').select('*, compta_lignes(*)',{count:'exact'}).eq('exercice_annee',window._compta.annee).order('date_ecriture',{ascending:false}).order('ref',{ascending:false});
     if(filtres.journal) q=q.eq('journal_code',filtres.journal);
     if(filtres.brouillon) q=q.is('valide_le',null);
+    if(filtres.q){ const m=String(filtres.q).replace(/[%,()"\\]/g,' ').trim(); if(m) q=q.or(`ref.ilike.%${m}%,libelle.ilike.%${m}%,piece.ilike.%${m}%`); }
     return q; };
   if(filtres.page!=null){
     const t=filtres.taille||100, {data,error,count}=await mk().range(filtres.page*t,filtres.page*t+t-1);
@@ -11786,18 +11804,19 @@ async function comptaChargerEcritures(filtres){
 }
 async function comptaRenderJournal(host){
   const C=window._compta, TAILLE=100; C.pageJournal=C.pageJournal||0;
-  const ecritures=await comptaChargerEcritures({journal:C.filtreJournal||undefined,page:C.pageJournal,taille:TAILLE});
+  const ecritures=await comptaChargerEcritures({journal:C.filtreJournal||undefined,q:C.qJournal||'',page:C.pageJournal,taille:TAILLE});
   const total=window._comptaTotalEcritures||0, nbPages=Math.max(1,Math.ceil(total/TAILLE));
   window._comptaEcrituresCache=ecritures;
   host.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+      <input id="jrQ" style="width:240px" placeholder="🔎 Réf., libellé, pièce…" value="${escapeHtml(C.qJournal||'')}" oninput="clearTimeout(window._jrT);const v=this.value;window._jrT=setTimeout(()=>{window._compta.qJournal=v;window._compta.pageJournal=0;comptaRenderCycleView().then(()=>{const i=document.getElementById('jrQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}})},350)">
       <select onchange="window._compta.filtreJournal=this.value;window._compta.pageJournal=0;comptaRenderCycleView()">
         <option value="">Tous les journaux</option>
         ${(window._compta.journaux||[]).map(j=>`<option value="${j.code}" ${j.code===window._compta.filtreJournal?'selected':''}>${j.code} — ${escapeHtml(j.libelle)}</option>`).join('')}
       </select>
       <div class="flex gap-2"><button class="btn btn-outline" onclick="comptaOuvrirControles()">🔎 Contrôles</button><button class="btn btn-primary" onclick="openEcritureModal()">+ Écriture</button></div>
     </div>
-    <div class="card overflow-x-auto">
+    <div class="card tbl-scroll">
       <table><thead><tr><th>Réf.</th><th>Date</th><th>Journal</th><th>Libellé</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th>Statut</th><th></th></tr></thead>
       <tbody>${ecritures.map(e=>{
         const {totD,totC}=ecrEquilibre(e.compta_lignes||[]);
@@ -12418,7 +12437,7 @@ async function tiersAncienneteCalc(B){
 function tiersAncienneteHtml(B,A){
   const T=B.T, pct=v=>A.total?Math.round(v*100/A.total):0;
   return `<div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-3">${TIERS_TRANCHES.map(([l,c],i)=>`<div class="card p-3"><div class="text-xs text-gray-500">${l}</div><div class="font-bold" style="color:${c}">${money(A.tot[i])}</div><div class="text-xs text-gray-400">${pct(A.tot[i])} % du solde</div><div style="height:5px;border-radius:9px;background:#f1f5f9;margin-top:5px"><i style="display:block;height:100%;width:${pct(A.tot[i])}%;background:${c};border-radius:9px"></i></div></div>`).join('')}</div>
-    <div class="card overflow-x-auto"><div class="p-3 text-xs font-bold uppercase text-gray-500">Relevé individuel des ${escapeHtml(T.libs.toLowerCase())} — total dû : <span class="text-sm">${money(A.total)}</span></div><table><thead><tr><th>${escapeHtml(T.libs.slice(0,-1))}</th><th>Compte</th><th class="text-right">Facturé</th><th class="text-right">Réglé</th><th class="text-right">Solde dû</th>${TIERS_TRANCHES.map(([l])=>`<th class="text-right">${l}</th>`).join('')}<th></th></tr></thead><tbody>
+    <div class="card tbl-scroll" id="ancZone"><div class="p-3 flex flex-wrap items-center gap-3 text-xs font-bold uppercase text-gray-500"><span>Relevé individuel des ${escapeHtml(T.libs.toLowerCase())} — total dû : <span class="text-sm">${money(A.total)}</span></span>${tblRecherche('ancZone','Nom, compte…')}</div><table><thead><tr><th>${escapeHtml(T.libs.slice(0,-1))}</th><th>Compte</th><th class="text-right">Facturé</th><th class="text-right">Réglé</th><th class="text-right">Solde dû</th>${TIERS_TRANCHES.map(([l])=>`<th class="text-right">${l}</th>`).join('')}<th></th></tr></thead><tbody>
     ${A.lignes.map(r=>`<tr><td><b>${escapeHtml(T.nom(r.t))}</b>${r.t.telephone?`<div class="text-xs text-gray-400">${escapeHtml(r.t.telephone)}</div>`:''}</td><td class="text-xs">${escapeHtml(r.t.compte_code||'—')}</td><td class="text-right">${money(r.facture)}</td><td class="text-right text-emerald-700">${money(r.regle)}</td><td class="text-right font-semibold text-rose-700">${money(r.du)}</td>${r.b.map((v,i)=>`<td class="text-right" style="color:${TIERS_TRANCHES[i][1]}">${v?money(v):''}</td>`).join('')}<td class="text-right whitespace-nowrap"><button class="text-xs text-indigo-600" onclick="tiersExtraitModal('${B.f.type}','${r.t.id}')">📄 Extrait</button></td></tr>`).join('')||`<tr><td colspan="11" class="text-center text-gray-400 p-4">Aucun solde dû.</td></tr>`}
     </tbody></table></div>`;
 }
@@ -12569,13 +12588,14 @@ async function tiersDepensesExcel(){
     telechargerFichier(new File(['\ufeff'+[ent,...rows].map(l=>l.map(csvCellule).join(';')).join('\r\n')],nom+'.csv',{type:'text/csv;charset=utf-8'}));
   }
 }
+const TB_PAGE=50;
 async function comptaRenderTiers(host){
   const C=window._compta; C.tiersFiltre=C.tiersFiltre||{type:'client',q:'',au:'',mouvementes:false,nonSoldes:false};
-  const f=C.tiersFiltre; let B;
+  const f=C.tiersFiltre; let B; f.page=f.page||0;
   const pDep=f.vue==='depenses'?tiersDepensesCharger().catch(()=>null):null;   // chargé en parallèle de la balance
   try{ B=window._tiersBal=await tiersBalanceCalc(); }catch(e){ host.innerHTML=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; return; }
   const sCell=(s)=>Math.abs(s)<0.5?'<span class="text-gray-300">—</span>':`<span class="${(f.type==='client'?s>0:s<0)?'text-rose-700':'text-emerald-700'} font-semibold">${money(Math.abs(s))} ${s>=0?'D':'C'}</span>`;
-  const soldeTot=B.tot.debit-B.tot.credit;
+  const soldeTot=B.tot.debit-B.tot.credit, nbP=Math.ceil(B.lignes.length/TB_PAGE); if(f.page>=Math.max(1,nbP)) f.page=0;
   let anc=''; if(f.vue==='anciennete'){ try{ anc=tiersAncienneteHtml(B,await tiersAncienneteCalc(B)); }catch(e){ anc=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; } }
   let dep=''; if(f.vue==='depenses'){ try{ await pDep; dep=tiersDepensesHtml(tiersDepensesCalc()); }catch(e){ dep=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; } }
   host.innerHTML=`
@@ -12587,19 +12607,19 @@ async function comptaRenderTiers(host){
     <div class="flex flex-wrap gap-2 items-center mb-3">
       <div class="flex rounded-lg border overflow-hidden">${[['solde','Balance'],['anciennete','Relevé & ancienneté'],['depenses','Dépenses par chantier']].map(([k,l])=>`<button class="px-3 py-1.5 text-sm font-semibold ${(f.vue||'solde')===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.vue='${k}';comptaRenderCycleView()">${l}</button>`).join('')}</div>
       ${f.vue==='depenses'?'':`
-      <div class="flex rounded-lg border overflow-hidden">${['client','fournisseur'].map(k=>`<button class="px-3 py-1.5 text-sm font-semibold ${f.type===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.type='${k}';comptaRenderCycleView()">${TIERS_T[k].libs}</button>`).join('')}</div>
-      <input id="tbQ" style="width:220px" placeholder="🔎 Nom, code, compte, téléphone…" value="${escapeHtml(f.q)}" oninput="clearTimeout(window._tbT);const v=this.value;window._tbT=setTimeout(()=>{window._compta.tiersFiltre.q=v;comptaRenderCycleView().then(()=>{const i=document.getElementById('tbQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}})},300)">
-      <span class="text-xs text-gray-500">Jusqu’au</span><input type="date" style="width:auto" value="${f.au}" onchange="window._compta.tiersFiltre.au=this.value;comptaRenderCycleView()">
-      <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.mouvementes?'checked':''} onchange="window._compta.tiersFiltre.mouvementes=this.checked;comptaRenderCycleView()"> Mouvementés seulement</label>
-      <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.nonSoldes?'checked':''} onchange="window._compta.tiersFiltre.nonSoldes=this.checked;comptaRenderCycleView()"> Non soldés seulement</label>
+      <div class="flex rounded-lg border overflow-hidden">${['client','fournisseur'].map(k=>`<button class="px-3 py-1.5 text-sm font-semibold ${f.type===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.type='${k}';window._compta.tiersFiltre.page=0;comptaRenderCycleView()">${TIERS_T[k].libs}</button>`).join('')}</div>
+      <input id="tbQ" style="width:220px" placeholder="🔎 Nom, code, compte, téléphone…" value="${escapeHtml(f.q)}" oninput="clearTimeout(window._tbT);const v=this.value;window._tbT=setTimeout(()=>{window._compta.tiersFiltre.q=v;window._compta.tiersFiltre.page=0;comptaRenderCycleView().then(()=>{const i=document.getElementById('tbQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}})},300)">
+      <span class="text-xs text-gray-500">Jusqu’au</span><input type="date" style="width:auto" value="${f.au}" onchange="window._compta.tiersFiltre.au=this.value;window._compta.tiersFiltre.page=0;comptaRenderCycleView()">
+      <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.mouvementes?'checked':''} onchange="window._compta.tiersFiltre.mouvementes=this.checked;window._compta.tiersFiltre.page=0;comptaRenderCycleView()"> Mouvementés seulement</label>
+      <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.nonSoldes?'checked':''} onchange="window._compta.tiersFiltre.nonSoldes=this.checked;window._compta.tiersFiltre.page=0;comptaRenderCycleView()"> Non soldés seulement</label>
       `}
     </div>
-    ${f.vue==='depenses'?dep:f.vue==='anciennete'?anc:`<div class="card overflow-x-auto"><table><thead><tr><th>${escapeHtml(B.T.libs.slice(0,-1))}</th><th>Code</th><th>Compte</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Solde</th><th></th></tr></thead><tbody>
-      ${B.lignes.map(r=>`<tr><td><b>${escapeHtml(B.T.nom(r.t))}</b>${r.t.telephone?`<div class="text-xs text-gray-400">${escapeHtml(r.t.telephone)}</div>`:''}</td><td class="text-xs">${escapeHtml(r.t.code||'')}</td><td class="text-xs">${escapeHtml(r.t.compte_code||'—')}</td>
+    ${f.vue==='depenses'?dep:f.vue==='anciennete'?anc:`<div class="card tbl-scroll"><table><thead><tr><th>${escapeHtml(B.T.libs.slice(0,-1))}</th><th>Code</th><th>Compte</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Solde</th><th></th></tr></thead><tbody>
+      ${B.lignes.slice(nbP>1?f.page*TB_PAGE:0,nbP>1?(f.page+1)*TB_PAGE:undefined).map(r=>`<tr><td><b>${escapeHtml(B.T.nom(r.t))}</b>${r.t.telephone?`<div class="text-xs text-gray-400">${escapeHtml(r.t.telephone)}</div>`:''}</td><td class="text-xs">${escapeHtml(r.t.code||'')}</td><td class="text-xs">${escapeHtml(r.t.compte_code||'—')}</td>
         <td class="text-right">${r.debit?money(r.debit):''}</td><td class="text-right">${r.credit?money(r.credit):''}</td><td class="text-right whitespace-nowrap">${sCell(r.solde)}</td>
         <td class="text-right whitespace-nowrap"><button class="text-xs text-indigo-600 mr-2" onclick="tiersExtraitModal('${f.type}','${r.t.id}')">📄 Extrait</button><button class="text-xs text-gray-600" onclick="window._editId='${r.t.id}';showPage('${B.T.page}')">Fiche</button></td></tr>`).join('')||`<tr><td colspan="7" class="text-center text-gray-400 p-4">Aucun ${escapeHtml(B.T.lib)} pour ces filtres.</td></tr>`}
       ${B.non.n?`<tr class="bg-amber-50"><td colspan="3" class="text-xs text-amber-800">Écritures du compte collectif sans ${escapeHtml(B.T.lib)} identifié (${B.non.n} ligne(s))</td><td class="text-right">${money(B.non.debit)}</td><td class="text-right">${money(B.non.credit)}</td><td class="text-right">${sCell(B.non.debit-B.non.credit)}</td><td></td></tr>`:''}
-    </tbody><tfoot><tr><th colspan="3">Total (${B.lignes.length} ${escapeHtml(B.T.libs.toLowerCase())})</th><th class="text-right">${money(B.tot.debit)}</th><th class="text-right">${money(B.tot.credit)}</th><th class="text-right">${money(Math.abs(soldeTot))} ${soldeTot>=0?'D':'C'}</th><th></th></tr></tfoot></table></div>`}`;
+    </tbody><tfoot><tr><th colspan="3">Total (${B.lignes.length} ${escapeHtml(B.T.libs.toLowerCase())})</th><th class="text-right">${money(B.tot.debit)}</th><th class="text-right">${money(B.tot.credit)}</th><th class="text-right">${money(Math.abs(soldeTot))} ${soldeTot>=0?'D':'C'}</th><th></th></tr></tfoot></table></div>${nbP>1?`<div class="flex items-center justify-between mt-2 text-sm text-gray-500"><span>${B.lignes.length} ${escapeHtml(B.T.libs.toLowerCase())} · page ${f.page+1} / ${nbP}</span><span class="flex gap-2"><button class="btn btn-outline btn-sm" ${f.page<=0?'disabled':''} onclick="window._compta.tiersFiltre.page--;comptaRenderCycleView()">◀ Précédente</button><button class="btn btn-outline btn-sm" ${f.page>=nbP-1?'disabled':''} onclick="window._compta.tiersFiltre.page++;comptaRenderCycleView()">Suivante ▶</button></span></div>`:''}`}`;
 }
 function tiersBalanceLignesExport(){
   const B=window._tiersBal;
@@ -12650,9 +12670,10 @@ async function comptaRenderGrandLivre(host){
     <div class="flex flex-wrap gap-2 items-center mb-3">
       <select onchange="window._compta.grandLivreCompte=this.value;comptaRenderCycleView()" style="min-width:320px"><option value="">— Choisir un compte ou un regroupement —</option>${compteOptionsHtml(compteSel,{groupes:true})}</select>
       <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" ${inclure?'checked':''} onchange="window._compta.glSous=this.checked;comptaRenderCycleView()" style="width:15px;height:15px"> Inclure les sous-comptes${compteSel?` (${escapeHtml(compteSel)}…)`:''}</label>
+      ${compteSel?tblRecherche('glZone','Date, réf., libellé, pièce…'):''}
     </div>
     ${compteSel?`<div class="text-sm mb-2"><b>${escapeHtml(compteLabel(compteSel))}</b>${grp?` <span class="text-xs text-indigo-700">· regroupement de ${compteEnfants(compteSel).length} sous-compte(s)</span>`:''}</div>
-    <div class="card overflow-x-auto"><table><thead><tr><th>Date</th><th>Réf.</th><th>Jnl</th>${inclure&&grp?'<th>Compte</th>':''}<th>Libellé</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Solde</th></tr></thead>
+    <div class="card tbl-scroll" id="glZone"><table><thead><tr><th>Date</th><th>Réf.</th><th>Jnl</th>${inclure&&grp?'<th>Compte</th>':''}<th>Libellé</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Solde</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><td>${fmtDate(r.date)}</td><td class="whitespace-nowrap">${escapeHtml(r.ref)}</td><td>${escapeHtml(r.journal)}</td>${inclure&&grp?`<td class="whitespace-nowrap text-xs">${escapeHtml(r.compte_code)}</td>`:''}<td>${escapeHtml(r.libelle||r.ecrLibelle)}${r.piece?` <span class="text-xs text-gray-400">· ${escapeHtml(r.piece)}</span>`:''}</td><td class="text-right">${r.sens==='D'?money(r.montant):''}</td><td class="text-right">${r.sens==='C'?money(r.montant):''}</td><td class="text-right font-semibold">${money(Math.abs(r.solde))} ${r.solde>=0?'D':'C'}</td></tr>`).join('')||`<tr><td colspan="8" class="text-gray-400 p-4 text-center">Aucun mouvement sur ${window._compta.annee}.</td></tr>`}</tbody>
     <tfoot><tr class="font-bold border-t-2"><td colspan="${inclure&&grp?5:4}">Totaux</td><td class="text-right">${money(totD)}</td><td class="text-right">${money(totC)}</td><td class="text-right">${money(Math.abs(totD-totC))} ${totD>=totC?'D':'C'}</td></tr></tfoot></table></div>`
     :'<div class="card text-center text-gray-400 p-8">Sélectionnez un compte — ou un compte de regroupement (ex. 401, 57, 6) pour voir tous ses sous-comptes.</div>'}`;
@@ -12694,10 +12715,10 @@ async function comptaRenderBalance(host){
   }).join('');
   host.innerHTML=`${alerte}
     <div class="flex flex-wrap gap-2 items-center justify-between mb-3">
-      <div class="text-sm text-gray-500">Balance générale ${C.annee} — sous-totaux par classe, compte principal et divisionnaire.</div>
+      <div class="flex flex-wrap items-center gap-3"><div class="text-sm text-gray-500">Balance générale ${C.annee} — sous-totaux par classe, compte principal et divisionnaire.</div>${tblRecherche('balZone','Compte ou libellé…')}</div>
       <div class="flex rounded-lg border overflow-hidden text-xs">${[['2','Comptes principaux'],['3','Divisionnaires'],['detail','Détail']].map(([v,l])=>`<button class="px-3 py-1.5 font-semibold ${niv===v?'bg-indigo-600 text-white':''}" onclick="window._compta.balNiveau='${v}';comptaRenderCycleView()">${l}</button>`).join('')}</div>
     </div>
-    <div class="card overflow-x-auto"><table><thead><tr><th>Compte</th><th>Libellé</th><th class="text-right">Mouvements débit</th><th class="text-right">Mouvements crédit</th><th class="text-right">Solde débiteur</th><th class="text-right">Solde créditeur</th></tr></thead>
+    <div class="card tbl-scroll" id="balZone"><table><thead><tr><th>Compte</th><th>Libellé</th><th class="text-right">Mouvements débit</th><th class="text-right">Mouvements crédit</th><th class="text-right">Solde débiteur</th><th class="text-right">Solde créditeur</th></tr></thead>
     <tbody>${rows||'<tr><td colspan="6" class="text-gray-400 p-4 text-center">Aucun mouvement.</td></tr>'}</tbody>
     <tfoot><tr class="font-bold border-t-2"><td colspan="2">TOTAL GÉNÉRAL</td><td class="text-right">${money(totD)}</td><td class="text-right">${money(totC)}</td><td colspan="2" class="text-right">${Math.abs(totD-totC)<1?'✔ Équilibrée':'✕ Écart '+money(Math.abs(totD-totC))}</td></tr></tfoot></table></div>`;
 }
