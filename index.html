@@ -3797,10 +3797,9 @@ function pbCategorie(cle){ return /^66/.test(cle)?"Main d'œuvre / Salaires":/^(
 async function prevBudgetCharger(){
   const B=window._prevBudget, mois=pbMoisAvant(B.n), courant=PB_MOIS(new Date()), debut=mois[0]+'-01';
   await comptaChargerReferentiel();
-  const [{data:mv,error},{data:regles}]=await Promise.all([
-    sb.from('caisse_mouvements').select('date_mouvement,montant,motif,compte_ventile,numero,transfert_id').eq('type','sortie').gte('date_mouvement',debut).is('transfert_id',null).limit(10000),
-    sb.from('caisse_regles_ventilation').select('mot_cle,compte_code')]);
-  if(error) throw error;
+  // Lecture paginée par 1000 : l'API plafonne chaque réponse (un .limit(10000) tronquait silencieusement l'historique)
+  const lire=async()=>{ const L=[]; for(let o=0;;o+=1000){ const {data,error}=await sb.from('caisse_mouvements').select('date_mouvement,montant,motif,compte_ventile,numero,transfert_id,id').eq('type','sortie').gte('date_mouvement',debut).is('transfert_id',null).order('date_mouvement').order('id').range(o,o+999); if(error) throw error; L.push(...data); if(data.length<1000||L.length>=60000) break; } return L; };
+  const [mv,{data:regles}]=await Promise.all([lire(),sb.from('caisse_regles_ventilation').select('mot_cle,compte_code')]);
   const M={}, tous=[...mois,courant];
   (mv||[]).forEach(m=>{
     if(/^TRF/i.test(m.numero||'')) return;
