@@ -2213,11 +2213,14 @@ function dashOngletAlertes(){
 
 /* ============================== CLIENTS ============================== */
 async function renderClients(el){
-  const [{data,error},{data:cats}]=await Promise.all([
-    sb.from('clients').select('*').order('created_at',{ascending:false}),
-    sb.from('client_categories').select('nom').order('nom')
+  const [{data,error},{data:cats},{data:pjs}]=await Promise.all([
+    lireToutesLesPages(sb.from('clients').select('*').order('created_at',{ascending:false}).order('id')),
+    sb.from('client_categories').select('nom').order('nom'),
+    lireToutesLesPages(sb.from('projets').select('client_id').order('id'))
   ]);
   if(error) throw error;
+  const nbCh={}; (pjs||[]).forEach(x=>{ if(x.client_id) nbCh[x.client_id]=(nbCh[x.client_id]||0)+1; });
+  data.forEach(c=>{ c._nbCh=nbCh[c.id]||0; });
   window._clientsListCache=data;
   const catOptions=(cats||[]).map(c=>`<option value="${escapeHtml(c.nom)}">${escapeHtml(c.nom)}</option>`).join('');
   el.innerHTML=`
@@ -2282,19 +2285,20 @@ function filterClientsTable(garderPage){
     host.innerHTML=filtered.length?`<div class="entity-grid">${vis.map(c=>entityCardHtml({
       icon:'👤',title:`<a href="#" class="hover:underline" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">${escapeHtml([c.civilite,c.nom,c.prenoms].filter(Boolean).join(' '))}</a>`,
       subtitle:escapeHtml(c.entreprise||c.code),
-      lines:[escapeHtml(c.telephone||'—'),escapeHtml(c.email||'—'),escapeHtml(c.commune||'—'),c.categorie?`<span class="badge bg-gray-100 text-gray-600">${escapeHtml(c.categorie)}</span>`:''],
+      lines:[escapeHtml(c.telephone||'—'),escapeHtml(c.email||'—'),escapeHtml(c.commune||'—'),`🏗️ ${c._nbCh||0} chantier(s)`,c.categorie?`<span class="badge bg-gray-100 text-gray-600">${escapeHtml(c.categorie)}</span>`:''],
       actionsHtml:actionsHtml(c)
     })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucun client.</div>';
   } else {
     host.innerHTML=`<div class="card tbl-scroll">
-      <table><thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Email</th><th>Ville</th><th>Catégorie</th><th></th></tr></thead>
+      <table><thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Email</th><th>Ville</th><th>Catégorie</th><th class="text-center">Chantiers</th><th></th></tr></thead>
       <tbody>${vis.map(c=>`<tr>
         <td class="font-semibold">${escapeHtml(c.code)}</td>
         <td><a href="#" class="font-medium hover:underline" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">${escapeHtml([c.civilite,c.nom,c.prenoms].filter(Boolean).join(' '))}</a>${c.entreprise?`<div class="text-xs text-gray-400">${escapeHtml(c.entreprise)}</div>`:''}</td>
         <td>${escapeHtml(c.telephone||'—')}</td><td>${escapeHtml(c.email||'—')}</td><td>${escapeHtml(c.commune||'—')}</td>
         <td>${escapeHtml(c.categorie||'—')}</td>
+        <td class="text-center">${c._nbCh?`<a href="#" class="pill" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">🏗️ ${c._nbCh}</a>`:'<span class="text-gray-300">0</span>'}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(c)}</td>
-      </tr>`).join('')||'<tr><td colspan="7" class="text-gray-400 p-4">Aucun client.</td></tr>'}</tbody></table>
+      </tr>`).join('')||'<tr><td colspan="8" class="text-gray-400 p-4">Aucun client.</td></tr>'}</tbody></table>
     </div>${pager}`;
   }
   const countEl=document.getElementById('clientsCount'); if(countEl) countEl.textContent=`${filtered.length} client(s)`+(filtered.length!==data.length?` sur ${data.length}`:'');
