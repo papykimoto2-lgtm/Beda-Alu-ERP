@@ -168,6 +168,12 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
   .view-toggle-btn.active{background:var(--accent);color:#fff}
   .entity-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
   @media (max-width:900px){#sidebar{position:fixed;inset:0 20% 0 0;z-index:40;transform:translateX(-100%);transition:transform .2s;max-width:260px}#sidebar.open{transform:translateX(0)}#overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:35;opacity:0;pointer-events:none}#overlay.open{opacity:1;pointer-events:auto}}
+  /* Chargement des écrans comptables : barre de progression + squelette */
+  .cyc-bar{height:6px;background:#e0e7ff;border-radius:6px;overflow:hidden}
+  .cyc-bar i{display:block;height:100%;width:8%;background:linear-gradient(90deg,#6366f1,#8b5cf6);border-radius:6px;animation:cycbar 6s cubic-bezier(.1,.6,.2,1) forwards}
+  @keyframes cycbar{to{width:92%}}
+  .cyc-sk{height:14px;border-radius:6px;margin-bottom:10px;background:linear-gradient(90deg,#eef2ff 25%,#f5f3ff 50%,#eef2ff 75%);background-size:200% 100%;animation:cycsk 1.2s infinite}
+  @keyframes cycsk{to{background-position:-200% 0}}
   /* Formulaires lisibles (inspiré ANGELS-GROUP champs.css) */
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not([type=hidden]),select,textarea{border:1.5px solid #9ca3af;border:1.5px solid color-mix(in srgb,#111827 38%,#fff);background:#faf8ff;background:color-mix(in srgb,var(--accent) 4%,#fff);border-radius:10px;min-height:40px;transition:border-color .15s,box-shadow .15s,background .15s}
   input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not([type=hidden]):hover,select:hover,textarea:hover{border-color:var(--accent)}
@@ -12995,10 +13001,22 @@ async function renderComptabilite(el){
 async function comptaRenderCycleView(){
   const host=document.getElementById('comptaCycleContent');
   if(!host) return;
-  host.innerHTML='<div class="text-sm text-gray-400 p-8 text-center">Chargement…</div>';
+  const C=window._compta; C._cache=C._cache||{};
+  const lib=(COMPTA_CYCLE.flatMap(b=>b.items).find(i=>i.v===C.cycleView)||{}).label||'écran';
+  const cle=[C.cycleView,C.annee,C.cycleView==='tiers'?JSON.stringify(C.tiersFiltre||{}):''].join('|');
+  const saisie=host.contains(document.activeElement)&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+  const barre=`<div class="mb-3"><div class="text-xs text-gray-500 mb-1">⏳ ${escapeHtml(lib)} — ${C._cache[cle]?'actualisation':'chargement'}…</div><div class="cyc-bar"><i></i></div></div>`;
+  if(!saisie){   // affiche aussitôt la dernière version connue (puis actualise), sinon un squelette
+    host.innerHTML=C._cache[cle]?barre+C._cache[cle].html:barre+'<div class="cyc-sk" style="width:40%"></div>'+'<div class="cyc-sk"></div>'.repeat(6);
+  }
   const renderers={dashboard:comptaRenderDashboard,tiers:comptaRenderTiers,journal:comptaRenderJournal,automatismes:comptaRenderAutomatismes,grand_livre:comptaRenderGrandLivre,balance:comptaRenderBalance,ventilation_caisse:comptaRenderVentilationCaisse,brouillard_caisse:comptaRenderVentilationCaisse,validation:comptaRenderValidation,bilan:comptaRenderBilan,resultat:comptaRenderCompteResultat,cloture:comptaRenderCloture,plan_comptable:comptaRenderPlanComptable};
   const fn=renderers[window._compta.cycleView]||comptaRenderJournal;
+  const jeton=C._jeton=(C._jeton||0)+1;
   await fn(host);
+  if(jeton===C._jeton&&!host.querySelector('.cyc-bar')){   // mémorise l'écran terminé (30 écrans max)
+    C._cache[cle]={html:host.innerHTML};
+    const ks=Object.keys(C._cache); if(ks.length>30) delete C._cache[ks[0]];
+  }
 }
 
 /* Lecture complète d'une requête par pages de 1000 lignes (limite PostgREST), plafonnée pour protéger le navigateur */
