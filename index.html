@@ -3382,7 +3382,8 @@ async function renderProjets(el,filterEtape){
   const today=new Date().toISOString().slice(0,10);
   if(filterEtape==='retard'){ q=q.lt('date_fin',today).not('etape','in','(termine,annule)'); }
   else if(filterEtape){ q=q.eq('etape',filterEtape); }
-  const [{data,error}, clientsRes]=await Promise.all([q, sb.from('clients').select('id,nom,prenoms').order('nom')]);
+  const lirePages=async()=>{ const L=[]; for(let o=0;;o+=1000){ const {data,error}=await q.range(o,o+999); if(error) return {data:null,error}; L.push(...data); if(data.length<1000) break; } return {data:L,error:null}; };   // l'API plafonne à 1000 lignes
+  const [{data,error}, clientsRes]=await Promise.all([lirePages(), sb.from('clients').select('id,nom,prenoms').order('nom')]);
   if(error) throw error;
   window._clientsCache=clientsRes.data||[];
   window._projetsListCache=data;
@@ -3391,6 +3392,7 @@ async function renderProjets(el,filterEtape){
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
       <div class="text-sm text-gray-500" id="projetsCompte">${data.length} projet(s)</div>
       <div class="flex flex-wrap items-center gap-2">
+        <input id="pjQ" style="width:240px" placeholder="🔎 Code, libellé, client, n° facture…" value="${escapeHtml(window._projetsQ||'')}" oninput="clearTimeout(window._pjT);window._pjT=setTimeout(()=>{window._projetsQ=document.getElementById('pjQ').value;renderProjetsBody()},250)">
         <select id="projetsFiltreType" class="text-sm" onchange="window._projetsFiltreType=this.value;renderProjetsBody()" title="Filtrer par type de chantier">${typeChantierOptions(window._projetsFiltreType||'','🛠️ Tous les types').replace('</select>','')}<option value="_aucun" ${window._projetsFiltreType==='_aucun'?'selected':''}>Non typé</option></select>
         ${listViewToggleHtml('projets','renderProjetsBody')}
         <button class="btn btn-outline" onclick="typageOuvrir()">🛠️ Typer les chantiers</button>
@@ -3452,10 +3454,16 @@ async function typageAppliquerSuggestions(){
   const {data,error}=await sb.rpc('projets_typer_auto',{p_marge:0}); if(error){ toast(error.message,'error'); return; }
   toast((data||0)+' chantier(s) typé(s).'); window._typage.onglet='auto'; typageOuvrir();
 }
-function renderProjetsBody(){
-  const ft=window._projetsFiltreType||'';
-  const data=(window._projetsListCache||[]).filter(p=>!ft||(ft==='_aucun'?!p.type_chantier:p.type_chantier===ft));
-  const cpt=document.getElementById('projetsCompte'); if(cpt) cpt.textContent=`${data.length} projet(s)`+(ft?` sur ${(window._projetsListCache||[]).length}`:'');
+const PJ_PAGE=50;
+function projetsPage(d){ window._pjPage=(window._pjPage||0)+d; renderProjetsBody(true); document.getElementById('projetsList')?.scrollIntoView({block:'start'}); }
+function renderProjetsBody(garderPage){
+  if(garderPage!==true) window._pjPage=0;   // changement de filtre ou de vue : retour à la page 1
+  const ft=window._projetsFiltreType||'', kq=idnNorm(window._projetsQ||'');
+  const tous=(window._projetsListCache||[]).filter(p=>(!ft||(ft==='_aucun'?!p.type_chantier:p.type_chantier===ft))&&(!kq||idnNorm([p.code,p.libelle,p.n_facture,p.clients?p.clients.nom+' '+(p.clients.prenoms||''):''].join(' ')).includes(kq)));
+  const nbP=Math.max(1,Math.ceil(tous.length/PJ_PAGE)); window._pjPage=Math.min(Math.max(0,window._pjPage||0),nbP-1);
+  const data=tous.slice(window._pjPage*PJ_PAGE,(window._pjPage+1)*PJ_PAGE);
+  const pager=nbP>1?`<div class="flex items-center justify-center gap-3 mt-3 text-sm"><button class="btn btn-outline btn-sm" ${window._pjPage<=0?'disabled':''} onclick="projetsPage(-1)">← Précédent</button><span>Page ${window._pjPage+1} / ${nbP}</span><button class="btn btn-outline btn-sm" ${window._pjPage>=nbP-1?'disabled':''} onclick="projetsPage(1)">Suivant →</button></div>`:'';
+  const cpt=document.getElementById('projetsCompte'); if(cpt) cpt.textContent=`${tous.length} projet(s)`+(tous.length!==(window._projetsListCache||[]).length?` sur ${(window._projetsListCache||[]).length}`:'');
   const host=document.getElementById('projetsList'); if(!host) return;
   const etapeSelect=p=>`<select onchange="updateProjetEtape('${p.id}',this.value)" class="text-xs">${Object.entries(STATUT_PROJET).map(([k,v])=>`<option value="${k}" ${k===p.etape?'selected':''}>${v.label}</option>`).join('')}</select>`;
   const actionsHtml=p=>`<div class="dropdown">
@@ -3471,9 +3479,9 @@ function renderProjetsBody(){
       badge:badge(STATUT_PROJET,p.etape),
       lines:[typeChantierPill(p.type_chantier),escapeHtml(p.clients?[p.clients.nom,p.clients.prenoms].filter(Boolean).join(' '):'—'),`${fmtDate(p.date_debut)} → ${fmtDate(p.date_fin)}`,etapeSelect(p)],
       actionsHtml:actionsHtml(p)
-    })).join('')}</div>`:'<div class="card text-center text-gray-400 p-8">Aucun chantier.</div>';
+    })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucun chantier.</div>';
   } else {
-    host.innerHTML=`<div class="card overflow-x-auto">
+    host.innerHTML=`<div class="card tbl-scroll">
       <table><thead><tr><th>Code</th><th>Libellé</th><th>Type</th><th>Client</th><th>Début</th><th>Fin</th><th>Étape</th><th></th></tr></thead>
       <tbody>${data.map(p=>`<tr>
         <td class="font-semibold">${escapeHtml(p.code)}</td><td>${escapeHtml(p.libelle)}</td><td>${typeChantierPill(p.type_chantier)}</td>
@@ -3482,7 +3490,7 @@ function renderProjetsBody(){
         <td>${etapeSelect(p)}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(p)}</td>
       </tr>`).join('')||'<tr><td colspan="8" class="text-gray-400 p-4">Aucun chantier.</td></tr>'}</tbody></table>
-    </div>`;
+    </div>${pager}`;
   }
 }
 async function updateProjetEtape(id,etape){
