@@ -10860,7 +10860,7 @@ function printDocHtml(type,code,client,meta,libelle,lignes,sousTotal,reduction,a
     </body></html>`;
 }
 
-async function convertirEnFacture(devisId,type){
+async function convertirEnFacture(devisId,type,retour){
   type=type||'simple';
   const {data:d}=await sb.from('devis').select('*').eq('id',devisId).single();
   const label=type==='fne'?'Facture normalisée FNE':'Facture simple';
@@ -10878,7 +10878,7 @@ async function convertirEnFacture(devisId,type){
   if(error){ toast(error.message,'error'); return; }
   await comptabiliserVenteFacture(fac.id);   // comptabilité automatique : D 4111 / C 702 + C 4431
   await sb.from('devis').update({statut:'accepte'}).eq('id',devisId);
-  toast(label+' générée'+(type==='fne'?' ('+rec.fne_statut+').':'.')); showPage('devis');
+  toast(label+' générée'+(type==='fne'?' ('+rec.fne_statut+').':'.')); showPage(retour||'devis');
 }
 async function certifierFacturefne(devis,client){
   const p=window.APP_PARAMS||await loadAppParams();
@@ -10897,10 +10897,27 @@ async function certifierFacturefne(devis,client){
 
 /* ============================== FACTURES ============================== */
 async function renderFactures(el){
-  const {data,error}=await lireToutesLesPages(sb.from('factures').select('*, clients(nom,prenoms), devis(code)').order('created_at',{ascending:false}).order('id'));
+  const [{data,error},{data:dvAll}]=await Promise.all([
+    lireToutesLesPages(sb.from('factures').select('*, clients(nom,prenoms), devis(code)').order('created_at',{ascending:false}).order('id')),
+    lireToutesLesPages(sb.from('devis').select('id,code,statut,total,date_creation,clients(nom,prenoms),projets(libelle)').eq('is_current',true).not('statut','in','(annule,refuse)').order('created_at',{ascending:false}).order('id'))
+  ]);
   if(error) throw error;
   window._facturesListCache=data;
+  // Marche en avant : devis → facture. Un devis déjà facturé (facture non annulée) n'est plus proposé.
+  const factures=new Set(data.filter(f=>f.statut!=='annulee').map(f=>f.devis_id));
+  const aFacturer=(dvAll||[]).filter(d=>!factures.has(d.id));
+  const nomCl=d=>d.clients?[d.clients.nom,d.clients.prenoms].filter(Boolean).join(' '):'—';
+  const blocDevis=`<div class="card mb-4" style="border-left:3px solid #d97706">
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-2"><div><b>📄 Devis à facturer (${aFacturer.length})</b><div class="text-xs text-gray-500">Les factures sont générées à partir des devis : choisissez le devis, puis « Facturer ».</div></div>
+        <button class="btn btn-outline btn-sm" onclick="showPage('devis')">Voir tous les devis →</button></div>
+      ${aFacturer.length?`<div class="tbl-scroll" style="max-height:38vh"><table><thead><tr><th>Devis</th><th>Client</th><th>Chantier</th><th>Date</th><th class="text-right">Total</th><th>Statut</th><th></th></tr></thead><tbody>
+        ${aFacturer.map(d=>{ const st=STATUT_DEVIS[d.statut]||{label:d.statut,color:''}; return `<tr><td class="font-semibold"><a href="#" class="text-indigo-600 hover:underline" onclick="window._editId='${d.id}';showPage('devis-view');return false;">${escapeHtml(d.code)}</a></td><td>${escapeHtml(nomCl(d))}</td><td>${escapeHtml(d.projets?.libelle||'—')}</td><td>${fmtDate(d.date_creation)}</td><td class="text-right font-semibold">${money(d.total)}</td><td><span class="pill ${st.color}">${st.label}</span></td>
+          <td class="text-right whitespace-nowrap"><button class="btn btn-primary btn-sm" onclick="convertirEnFacture('${d.id}','simple','factures')">🧾 Facturer</button> <button class="btn btn-outline btn-sm" title="Facture normalisée DGI (FNE)" onclick="convertirEnFacture('${d.id}','fne','factures')">FNE</button></td></tr>`; }).join('')}
+      </tbody></table></div>`:`<div class="text-sm text-gray-500 p-3">Aucun devis à facturer. Créez d'abord un devis, puis revenez ici pour le facturer.
+        <div class="mt-2"><button class="btn btn-primary btn-sm" onclick="window._editId=null;showPage('devis-add')">+ Créer un devis</button></div></div>`}
+    </div>`;
   el.innerHTML=`
+    ${blocDevis}
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
       <div class="text-sm text-gray-500" id="facturesCount">${data.length} facture(s)</div>
       ${listViewToggleHtml('factures','renderFacturesBody')}
