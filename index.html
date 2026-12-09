@@ -4380,7 +4380,7 @@ async function renderSuiviChantier(projetId,tab){
 function scAfficher(){
   const S=window._sc, D=S.D, host=document.getElementById('suiviChantier'); if(!host||!D) return;
   const {projetId}=D;
-  const onglets=[['synthese','📊 Synthèse'],['materiel',`🧱 Matériel (${D.matL.length})`],['caisse',`💵 Caisse (${D.cm.length})`],['stock',`📦 Stock (${D.ms.length})`],['devis',`📄 Devis & factures (${D.dvs.length})`]];
+  const onglets=[['synthese','📊 Synthèse'],['devis',`📄 Devis & factures (${D.dvs.length})`],['materiel',`🧱 Matériel (${D.matL.length})`],['caisse',`💵 Caisse (${D.cm.length})`],['stock',`📦 Stock (${D.ms.length})`]];
   host.innerHTML=`${scEntete(projetId)}
     <div class="flex items-center gap-2 mb-3" style="overflow-x:auto">${onglets.map(([k,l])=>`<button class="fam-chip ${S.tab===k?'active':''}" onclick="scOnglet('${k}')">${l}</button>`).join('')}</div>
     <div id="scCorps">${scTabHtml(S.tab,D)}</div>`;
