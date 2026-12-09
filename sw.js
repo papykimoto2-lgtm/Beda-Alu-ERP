@@ -2,7 +2,7 @@
    Garde en cache l'application (index.html, config.js, bibliothèques CDN) pour qu'elle s'ouvre
    sans connexion. Les DONNÉES (Supabase) ne passent pas par ici : elles sont gérées dans
    index.html (cache de lecture + file d'attente des saisies, synchronisée au retour du réseau). */
-const VERSION = 'aluexpert-v41';
+const VERSION = 'aluexpert-v42';
 // Bibliothèques : cache PERMANENT (non effacé aux mises à jour) — l'application démarre toujours hors ligne,
 // même si une mise à jour a été installée juste avant une coupure.
 const CACHE_CDN = 'aluexpert-cdn';
@@ -51,15 +51,26 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Pages et fichiers de l'application : réseau d'abord (dernière version), cache si hors ligne
+  // Pages et fichiers de l'application : réseau d'abord (dernière version), mais 4 s maximum si une copie existe
+  // (connexion instable : on ouvre la copie en cache au lieu d'attendre indéfiniment), cache si hors ligne
   if (url.origin === self.location.origin) {
-    e.respondWith(
-      fetch(req).then((res) => {
+    e.respondWith((async () => {
+      const cache = await caches.match(req, { ignoreSearch: true });
+      const reseau = fetch(req).then((res) => {
         if (res.ok) { const copie = res.clone(); caches.open(VERSION).then((c) => c.put(req, copie)); }
         return res;
-      }).catch(() => caches.match(req, { ignoreSearch: true })
-        .then((r) => r || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
-    );
+      });
+      if (!cache) {
+        try { return await reseau; }
+        catch (_) { return (req.mode === 'navigate' && await caches.match('./index.html')) || Response.error(); }
+      }
+      reseau.catch(() => {});
+      try {
+        const res = await Promise.race([reseau, new Promise((r) => setTimeout(() => r(null), 4000))]);
+        if (res) return res;
+      } catch (_) { /* hors ligne */ }
+      return cache;
+    })());
     return;
   }
   // Bibliothèques CDN (Tailwind, Supabase JS, Chart.js, Leaflet…) : cache permanent d'abord, mise à jour en arrière-plan
