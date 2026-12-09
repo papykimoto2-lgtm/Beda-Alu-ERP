@@ -12501,6 +12501,7 @@ async function comptaRenderDashboard(host){
       ${dashCartes([{lib:'Écritures à valider',val:+nb||0,icone:'📝',coul:(+nb||0)?'#d97706':'',fn:go('validation')},{lib:'Contrôles bloquants',val:bloquants.length,icone:bloquants.length?'⛔':'✅',coul:bloquants.length?'#dc2626':'#059669',sous:bloquants.map(b=>b.titre).join(', ').slice(0,60),fn:go('validation')},{lib:'Compte d’attente 471',val:money(attente),icone:'❓',coul:Math.abs(attente)>0.5?'#d97706':'',sous:'à justifier',fn:go('grand_livre')}])}
       <div class="grid lg:grid-cols-2 gap-4 mt-2"><div class="card p-4"><div class="font-semibold text-sm mb-2">Principales charges</div>${barres(top('6','D'),'#6366f1')}</div><div class="card p-4"><div class="font-semibold text-sm mb-2">Principaux produits</div>${barres(top('7','C'),'#10b981')}</div></div>`;
   }catch(e){ host.innerHTML=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; }
+}
 /* ===== État des dépenses engagées par client et par chantier (vue v_depenses_chantier) ===== */
 async function tiersDepensesCalc(q){
   const rows=[]; for(let o=0;;o+=1000){ const {data,error}=await sb.from('v_depenses_chantier').select('*').range(o,o+999); if(error) throw error; rows.push(...data); if(data.length<1000) break; }
