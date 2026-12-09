@@ -13389,6 +13389,7 @@ async function renderCaisse(el){
   const {debut,fin,label}=caissePeriode();
   await comptaAutoCaisse({silencieux:true});
   await chargerAffectations(true);
+  await Promise.all([comptaChargerReferentiel(),chargerChantiersRef()]);
   const [{data:toutesCaisses},{data:sessionsOuvertes}]=await Promise.all([
     sb.from('caisses').select('*, projets(libelle)').eq('actif',true).order('created_at'),
     sb.from('caisse_sessions').select('*').eq('statut','ouverte')
@@ -13439,9 +13440,51 @@ async function renderCaisse(el){
         <div class="card p-3 cursor-pointer hover:shadow-md" title="Ventiler les mouvements (Comptabilité)" onclick="caisseOuvrirVentilation()"><div class="text-xs text-gray-400">À VENTILER</div><div class="text-lg font-black mt-1 ${aVentiler.length?'text-red-600':''}">${aVentiler.length} mvt</div><div class="text-xs text-gray-400">${money(aVentilerMontant)}</div></div>
         <div class="card p-3"><div class="text-xs text-gray-400">ÉCART CLÔTURE</div><div class="text-lg font-black mt-1 ${ecartCumule<0?'text-red-600':ecartCumule>0?'text-emerald-600':''}">${money(ecartCumule)}</div><div class="text-xs text-gray-400">Cumul période</div></div>
       </div>
+      <div class="grid lg:grid-cols-2 gap-3 mb-4">
+        <div class="card p-3 lg:col-span-2"><div class="font-bold text-sm mb-1">📊 Sorties de caisse par mois — 12 derniers mois</div><div style="height:240px"><canvas id="gCaiMois"></canvas></div></div>
+        <div class="card p-3"><div class="font-bold text-sm mb-1">🧾 Sorties par compte — ${label}</div><div style="height:260px"><canvas id="gCaiCompte"></canvas></div></div>
+        <div class="card p-3"><div class="font-bold text-sm mb-1">🏗️ Sorties par chantier — ${label}</div><div style="height:260px"><canvas id="gCaiChantier"></canvas></div></div>
+        <div class="card p-3 lg:col-span-2"><div class="font-bold text-sm mb-1">📈 Flux journalier — ${label}</div><div style="height:220px"><canvas id="gCaiJour"></canvas></div></div>
+      </div>
       <div class="font-bold text-sm mb-2">Détail par caisse (${caisses.length} caisse(s))</div>
       <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${caisses.map(c=>caisseCardHtml(c,soldeParCaisse[c.id],mvtsPeriode)).join('')||'<div class="text-gray-400 p-4">Aucune caisse. Créez-en une.</div>'}</div>
     </div>`;
+  caisseGraphes(caisses,mvtsPeriode).catch(e=>console.warn('graphes caisse',e));
+}
+/* Graphiques du tableau de bord Caisse : sorties par mois (empilées par caisse), par compte, par chantier ; flux journalier */
+async function caisseGraphes(caisses,mvts){
+  const vide=(id,msg)=>{ const c=document.getElementById(id); if(c) c.parentElement.innerHTML=`<div class="text-sm text-gray-400 text-center p-8">${msg}</div>`; };
+  const ids=new Set(caisses.map(c=>c.id));
+  const dep=(mvts||[]).filter(m=>m.type==='sortie'&&!m.transfert_id&&ids.has(m.caisse_id));
+  // 1. Sorties par mois, 12 derniers mois, empilées par caisse (une seule couleur s'il n'y a qu'une caisse)
+  const now=new Date(), mois=[]; for(let i=11;i>=0;i--){ const d=new Date(now.getFullYear(),now.getMonth()-i,1); mois.push(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`); }
+  const {data:vm}=await sb.from('v_caisse_sorties_mensuel').select('mois,caisse_id,sorties').gte('mois',mois[0]);
+  const rows=(vm||[]).filter(r=>ids.has(r.caisse_id));
+  const lib=m=>new Date(m+'T00:00:00').toLocaleDateString('fr-FR',{month:'short',year:'2-digit'});
+  if(!rows.length) vide('gCaiMois','Aucune sortie sur les 12 derniers mois.');
+  else{
+    const tot=caisses.map(c=>({c,t:rows.filter(r=>r.caisse_id===c.id).reduce((a,r)=>a+(+r.sorties||0),0)})).filter(x=>x.t>0).sort((a,b)=>b.t-a.t);
+    const top=tot.slice(0,7).map(x=>x.c), reste=tot.slice(7).map(x=>x.c.id);
+    const ds=top.map((c,i)=>({label:c.nom,data:mois.map(m=>rows.filter(r=>r.caisse_id===c.id&&r.mois===m).reduce((a,r)=>a+(+r.sorties||0),0)),backgroundColor:GRAPHE_PAL[i],borderRadius:3,maxBarThickness:34}));
+    if(reste.length) ds.push({label:'Autres caisses',data:mois.map(m=>rows.filter(r=>reste.includes(r.caisse_id)&&r.mois===m).reduce((a,r)=>a+(+r.sorties||0),0)),backgroundColor:'#9aa3b2',borderRadius:3,maxBarThickness:34});
+    grapheDessiner('gCaiMois','bar',{labels:mois.map(lib),datasets:ds},{stacked:ds.length>1});
+  }
+  // 2. Sorties par compte ventilé (période)
+  const parCompte={}; dep.forEach(m=>{ const k=m.compte_ventile||'__nv'; parCompte[k]=(parCompte[k]||0)+(+m.montant||0); });
+  const C=Object.entries(parCompte).sort((a,b)=>b[1]-a[1]);
+  if(!C.length) vide('gCaiCompte','Aucune sortie sur la période.');
+  else{ const t=C.slice(0,8), r=C.slice(8).reduce((a,x)=>a+x[1],0), L=t.map(x=>x[0]==='__nv'?'Non ventilé':compteLabel(x[0])), V=t.map(x=>x[1]); if(r>0){ L.push('Autres comptes'); V.push(r); }
+    grapheDessiner('gCaiCompte','bar',{labels:L,datasets:[{label:'Sorties',data:V,backgroundColor:GRAPHE_PAL[1],borderRadius:3}]},{horizontal:true}); }
+  // 3. Sorties par chantier (période) — top 10
+  const parCh={}; dep.filter(m=>m.projet_id).forEach(m=>{ parCh[m.projet_id]=(parCh[m.projet_id]||0)+(+m.montant||0); });
+  const H=Object.entries(parCh).sort((a,b)=>b[1]-a[1]).slice(0,10), sansCh=dep.filter(m=>!m.projet_id).reduce((a,m)=>a+(+m.montant||0),0);
+  if(!H.length) vide('gCaiChantier','Aucune sortie rattachée à un chantier sur la période.');
+  else grapheDessiner('gCaiChantier','bar',{labels:H.map(x=>chantierLabel(x[0],false)),datasets:[{label:'Sorties'+(sansCh?` (hors ${money(sansCh)} sans chantier)`:''),data:H.map(x=>x[1]),backgroundColor:GRAPHE_PAL[0],borderRadius:3}]},{horizontal:true});
+  // 4. Flux journalier (entrées / sorties hors transferts)
+  const J={}; (mvts||[]).filter(m=>ids.has(m.caisse_id)&&!m.transfert_id).forEach(m=>{ const d=String(m.date_mouvement).slice(0,10), j=J[d]||(J[d]={e:0,s:0}); if(m.type==='entree') j.e+=+m.montant||0; else j.s+=+m.montant||0; });
+  const jours=Object.keys(J).sort();
+  if(!jours.length) vide('gCaiJour','Aucun mouvement sur la période.');
+  else grapheDessiner('gCaiJour','bar',{labels:jours.map(d=>new Date(d+'T00:00:00').toLocaleDateString('fr-FR',{day:'2-digit',month:'short'})),datasets:[{label:'Entrées',data:jours.map(d=>J[d].e),backgroundColor:GRAPHE_PAL[0],borderRadius:3,maxBarThickness:22},{label:'Sorties',data:jours.map(d=>J[d].s),backgroundColor:GRAPHE_PAL[1],borderRadius:3,maxBarThickness:22}]});
 }
 function caisseCardHtml(c,soldeInfo,mvtsPeriode){
   const mvtsCaisse=(mvtsPeriode||[]).filter(m=>m.caisse_id===c.id);
