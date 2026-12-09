@@ -227,6 +227,7 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
           <input id="authPassword" type="password" required placeholder="Mot de passe" autocomplete="current-password" style="padding-right:38px">
           <button type="button" onclick="toggleAuthPasswordVisibility()" tabindex="-1" title="Afficher/masquer le mot de passe" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:15px;line-height:1;padding:4px;color:#9ca3af">👁️</button>
         </div>
+        <label class="flex items-start gap-2 text-xs text-gray-500 cursor-pointer"><input type="checkbox" id="authConfiance" class="mt-0.5"> <span>Appareil personnel de confiance <span class="text-gray-400">— autorise le mode hors ligne (copie des données sur cet appareil). À ne pas cocher sur un poste partagé.</span></span></label>
         <button type="submit" class="btn btn-primary w-full py-2.5">Se connecter</button>
       </form>
       <button id="toggleSignup" class="hidden text-xs text-gray-400 hover:text-gray-600 w-full text-center mt-4">Première connexion ? Créer un compte administrateur</button>
@@ -385,6 +386,7 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
       <div id="sbUserEmail" class="text-xs text-slate-400 truncate mb-2"></div>
       <button onclick="appInstaller()" class="app-installer hidden w-full text-left text-sm text-slate-300 hover:text-white mb-2">📲 Installer l'application</button>
       <button onclick="handleLogout()" class="w-full text-left text-sm text-slate-300 hover:text-white">⏻ Déconnexion</button>
+      <button onclick="handleLogout(false,true)" class="w-full text-left text-xs text-slate-400 hover:text-white mt-1" title="Se déconnecter et supprimer de cet appareil les copies de données et la session mémorisée">🧹 Déconnexion + effacer cet appareil</button>
       <div class="text-[10px] text-slate-500 mt-3 leading-tight">Sanix AluExpert ERP<br>© Sanix Africa Division Technologies</div>
     </div>
   </aside>
@@ -447,11 +449,10 @@ const HL=(()=>{
   /* ---------- IndexedDB ---------- */
   function db(){
     if(!dbp) dbp=new Promise((ok,ko)=>{
-      const r=indexedDB.open('aluexpert-hors-ligne',1);
-      r.onupgradeneeded=()=>{ const d=r.result;
-        d.createObjectStore('lectures',{keyPath:'cle'});
-        d.createObjectStore('file',{keyPath:'n',autoIncrement:true});
-        d.createObjectStore('erreurs',{keyPath:'n',autoIncrement:true}); };
+      const r=indexedDB.open('aluexpert-hors-ligne',2);
+      r.onupgradeneeded=()=>{ const d=r.result, a=(n,o)=>{ if(!d.objectStoreNames.contains(n)) d.createObjectStore(n,o); };
+        a('lectures',{keyPath:'cle'}); a('file',{keyPath:'n',autoIncrement:true}); a('erreurs',{keyPath:'n',autoIncrement:true});
+        a('cles',{keyPath:'id'}); };
       r.onsuccess=()=>ok(r.result); r.onerror=()=>ko(r.error);
     });
     return dbp;
@@ -463,6 +464,50 @@ const HL=(()=>{
   }
   const req=(r)=>new Promise((ok,ko)=>{ r.onsuccess=()=>ok(r.result); r.onerror=()=>ko(r.error); });
   const lireTout=(store)=>tx(store,'readonly',s=>req(s.getAll()));
+
+  /* ---------- Chiffrement au repos (AES-GCM) ----------
+     Clé AES non exportable, propre à cet appareil, rangée dans IndexedDB (store « cles ») : les copies de lecture, la file
+     d'attente et la session mémorisée ne sont plus lisibles en clair dans le disque / les outils de stockage / une copie de profil.
+     Limite : un script de la page peut toujours utiliser la clé — d'où aussi la liste d'exclusion, l'expiration et le mode « appareil de confiance ». */
+  const PREFIXE_CHIFFRE='enc1:', DUREE_COPIE_JOURS=30;
+  const NON_CACHE=new Set(['compta_audit','caisse_mouvements_audit','logs_connexion','caisse_pins','invitations','portail_tentatives','securite_documents_cle','documents_imprimes']);
+  const appareilConfiance=()=>{ try{ return localStorage.getItem('aluexpert_appareil_confiance')==='1'; }catch(e){ return false; } };
+  const b64=(u8)=>{ let s=''; for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); };
+  const unb64=(t)=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+  let clePromesse=null;
+  function cleAes(){
+    if(!clePromesse) clePromesse=(async()=>{
+      if(!window.crypto?.subtle) return null;
+      const r=await tx('cles','readonly',s=>req(s.get('k'))).catch(()=>null);
+      if(r?.cle) return r.cle;
+      const k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+      await tx('cles','readwrite',s=>req(s.put({id:'k',cle:k})));
+      return k;
+    })().catch(()=>null);
+    return clePromesse;
+  }
+  async function chiffrer(texte){
+    if(texte==null) return texte;
+    const k=await cleAes(); if(!k) return texte;
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(String(texte))));
+    return PREFIXE_CHIFFRE+b64(iv)+'.'+b64(ct);
+  }
+  async function dechiffrer(t){
+    if(typeof t!=='string'||!t.startsWith(PREFIXE_CHIFFRE)) return t;     // anciennes copies non chiffrées : lues telles quelles
+    const k=await cleAes(); if(!k) return null;
+    try{ const [iv,ct]=t.slice(PREFIXE_CHIFFRE.length).split('.'); return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(iv)},k,unb64(ct))); }
+    catch(e){ return null; }
+  }
+  const CHAMPS_OP=['body','args','locales'];
+  async function opChiffre(op){ const o={...op}; for(const c of CHAMPS_OP) if(o[c]!==undefined&&o[c]!==null) o[c]=await chiffrer(JSON.stringify(o[c])); o._c=1; return o; }
+  async function opDechiffre(o){ if(!o||!o._c) return o; const r={...o}; delete r._c; for(const c of CHAMPS_OP) if(typeof r[c]==='string'){ const t=await dechiffrer(r[c]); try{ r[c]=t==null?undefined:JSON.parse(t); }catch(e){ r[c]=undefined; } } return r; }
+  const ajouterOp=async(store,op)=>{ const o=await opChiffre(op); return tx(store,'readwrite',s=>req(s.add(o))); };
+  async function purgerAnciennes(){
+    const limite=Date.now()-DUREE_COPIE_JOURS*86400000;
+    const d=await db(); await new Promise((ok)=>{ const t=d.transaction('lectures','readwrite'); const c=t.objectStore('lectures').openCursor();
+      c.onsuccess=()=>{ const cur=c.result; if(!cur) return; if((cur.value.t||0)<limite) cur.delete(); cur.continue(); }; t.oncomplete=ok; t.onerror=ok; t.onabort=ok; }).catch(()=>{});
+  }
 
   /* ---------- Outils ---------- */
   const uuid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
@@ -529,12 +574,13 @@ const HL=(()=>{
       try{
         const res=await fetch(url,{...options,cache:'no-store'});
         marquerEnLigne(true);
-        if(res.ok){ const copie=res.clone();
-          copie.text().then(corps=>tx('lectures','readwrite',s=>s.put({cle,status:res.status,corps,range:res.headers.get('content-range'),t:Date.now()}))).catch(()=>{}); }
+        if(res.ok && appareilConfiance() && !NON_CACHE.has(decouper(url).table)){ const copie=res.clone();
+          copie.text().then(corps=>chiffrer(corps)).then(corps=>tx('lectures','readwrite',s=>s.put({cle,status:res.status,corps,range:res.headers.get('content-range'),t:Date.now()}))).catch(()=>{}); }
         return res;
       }catch(e){ if(!estReseau(e)) throw e; marquerEnLigne(false); }
     }
-    const enCache=await tx('lectures','readonly',s=>req(s.get(cle))).catch(()=>null);
+    let enCache=await tx('lectures','readonly',s=>req(s.get(cle))).catch(()=>null);
+    if(enCache){ enCache.corps=await dechiffrer(enCache.corps); if(enCache.corps==null) enCache=null; }
     const {table,params}=decouper(url);
     const unique=/vnd\.pgrst\.object/.test(h.get('Accept')||'');
     if(!enCache && table){                 // jamais lu sur cet appareil : copie locale complète (miroir) si reçue
@@ -599,7 +645,7 @@ const HL=(()=>{
       op.libelle=(method==='DELETE'?'Suppression':'Modification')+` — ${nomTable(table)}`;
     }
     op.body=corps;
-    await tx('file','readwrite',s=>req(s.add(op))).then(n=>{ op.n=n; });
+    await ajouterOp('file',op).then(n=>{ op.n=n; });
     file.push(op); etat.attente=file.length; majIndicateur();
     if(method==='PATCH' && /return=representation/.test(prefer)){
       const u=new URL(url); const sup=superposer(table,u.searchParams,[]);
@@ -674,12 +720,12 @@ const HL=(()=>{
   async function retirer(op){ await tx('file','readwrite',s=>req(s.delete(op.n))); file=file.filter(x=>x.n!==op.n); etat.attente=file.length; }
   async function vers_erreurs(op,message){
     const e={...op,erreur:message,le:Date.now()}; delete e.n;
-    await tx('erreurs','readwrite',s=>req(s.add(e))); await retirer(op); etat.erreurs++;
+    await ajouterOp('erreurs',e); await retirer(op); etat.erreurs++;
   }
   // Action JS à exécuter APRÈS les opérations déjà en file (ex. comptabiliser une vente faite hors ligne)
   async function differer(action,args,libelle){
     const op={t:Date.now(),action,args,libelle:libelle||action,utilisateur:utilisateurId()};
-    await tx('file','readwrite',s=>req(s.add(op))).then(n=>{ op.n=n; });
+    await ajouterOp('file',op).then(n=>{ op.n=n; });
     file.push(op); etat.attente=file.length; majIndicateur();
   }
 
@@ -698,7 +744,7 @@ const HL=(()=>{
     if(txt){ txt.textContent=hl?'Hors ligne':'Connecté'; txt.className='text-[11px] '+(hl?'text-amber-600':'text-emerald-600'); }
   }
   async function ouvrirPanneau(){
-    const erreurs=await lireTout('erreurs').catch(()=>[]);
+    const erreurs=await Promise.all((await lireTout('erreurs').catch(()=>[])).map(opDechiffre));
     const lig=(o,err)=>`<tr class="border-t"><td class="py-1.5 pr-2 whitespace-nowrap text-xs text-gray-500">${new Date(o.t).toLocaleString('fr-FR')}</td><td class="py-1.5 pr-2 text-sm">${escapeHtml(o.libelle||o.method+' '+(o.table||o.rpc||''))}${err?`<div class="text-xs text-red-600">${escapeHtml(o.erreur||'')}</div>`:''}</td>${err?`<td class="py-1.5 text-right whitespace-nowrap"><button class="text-xs text-violet-700 font-semibold" onclick="HL.reessayer(${o.n})">↻ Réessayer</button> <button class="text-xs text-red-600 font-semibold ml-2" onclick="HL.abandonner(${o.n})">✕</button></td>`:'<td></td>'}</tr>`;
     openModal(`<h2 class="text-lg font-bold mb-1">${etat.enLigne?'🟢 En ligne':'📴 Hors ligne'}</h2>
       <p class="text-sm text-gray-500 mb-3">${etat.enLigne?'Les saisies sont envoyées directement au serveur.':"Pas de connexion : consultez les données déjà ouvertes sur cet appareil et continuez vos saisies (ventes au comptoir, clients, devis…). Elles seront envoyées automatiquement au retour du réseau."}</p>
@@ -708,10 +754,10 @@ const HL=(()=>{
       <div class="flex justify-end gap-2 flex-wrap"><button class="btn btn-outline" onclick="closeModal();showPage('parametres').then(()=>switchParamTab('synchro'))">📊 État détaillé (local ↔ cloud)</button><button class="btn btn-outline" onclick="closeModal()">Fermer</button>${file.length&&etat.enLigne?`<button class="btn btn-primary" onclick="closeModal();HL.synchroniser()">🔄 Synchroniser maintenant</button>`:''}</div>`);
   }
   async function reessayer(n){
-    const e=await tx('erreurs','readonly',s=>req(s.get(n))); if(!e) return;
+    const e=await opDechiffre(await tx('erreurs','readonly',s=>req(s.get(n)))); if(!e) return;
     await tx('erreurs','readwrite',s=>req(s.delete(n))); etat.erreurs=Math.max(0,etat.erreurs-1);
     const op={...e}; delete op.n; delete op.erreur; delete op.le;
-    await tx('file','readwrite',s=>req(s.add(op))).then(k=>{ op.n=k; }); file.push(op); etat.attente=file.length;
+    await ajouterOp('file',op).then(k=>{ op.n=k; }); file.push(op); etat.attente=file.length;
     closeModal(); await synchroniser(); ouvrirPanneau();
   }
   async function abandonner(n){
@@ -724,8 +770,8 @@ const HL=(()=>{
      une lecture jamais faite sur cet appareil est servie depuis ce miroir (filtres, tri, pagination et
      relations simples appliqués localement) : l'application est utilisable sur tout poste synchronisé. */
   const cleMiroir=(t)=>['miroir',utilisateurId(),t].join('|');
-  async function miroirLire(t){ const m=await tx('lectures','readonly',s=>req(s.get(cleMiroir(t)))).catch(()=>null); return m?{lignes:JSON.parse(m.corps||'[]'),t:m.t}:null; }
-  async function miroirEcrire(t,lignes){ await tx('lectures','readwrite',s=>req(s.put({cle:cleMiroir(t),table:t,corps:JSON.stringify(lignes),n:lignes.length,t:Date.now()}))); }
+  async function miroirLire(t){ const m=await tx('lectures','readonly',s=>req(s.get(cleMiroir(t)))).catch(()=>null); if(!m) return null; const c=await dechiffrer(m.corps); return c==null?null:{lignes:JSON.parse(c||'[]'),t:m.t}; }
+  async function miroirEcrire(t,lignes){ if(!appareilConfiance()||NON_CACHE.has(t)) return; const corps=await chiffrer(JSON.stringify(lignes)); await tx('lectures','readwrite',s=>req(s.put({cle:cleMiroir(t),table:t,corps,n:lignes.length,t:Date.now()}))); }
   async function miroirInfos(){
     const pre='miroir|'+utilisateurId()+'|', out={};
     const tout=await tx('lectures','readonly',s=>req(s.getAll(IDBKeyRange.bound(pre,pre+'\uffff')))).catch(()=>[]);
@@ -822,7 +868,7 @@ const HL=(()=>{
 
   /* ---------- Démarrage ---------- */
   async function demarrer(){
-    try{ file=await lireTout('file'); etat.erreurs=(await lireTout('erreurs')).length; }catch(e){ file=[]; }
+    try{ file=await Promise.all((await lireTout('file')).map(opDechiffre)); etat.erreurs=(await lireTout('erreurs')).length; purgerAnciennes(); }catch(e){ file=[]; }
     etat.attente=file.length; majIndicateur();
     window.addEventListener('online',()=>{ etat.enLigne=true; majIndicateur(); synchroniser(); });
     window.addEventListener('offline',()=>{ etat.enLigne=false; majIndicateur(); });
@@ -837,7 +883,7 @@ const HL=(()=>{
 
   demarrer();
   return {fetch:hlFetch,synchroniser,differer,enregistrerAction:(nom,fn)=>{ ACTIONS[nom]=fn; },ouvrirPanneau,reessayer,abandonner,
-    horsLigne,viderLectures,viderTout,majIndicateur,etat,enAttente:()=>file.length,jetonLocal:()=>jetonLocal,uuid,
+    horsLigne,viderLectures,viderTout,chiffrer,dechiffrer,appareilConfiance,majIndicateur,etat,enAttente:()=>file.length,jetonLocal:()=>jetonLocal,uuid,
     recevoir,recevoirTable,envoyer,miroirInfos,miroirLire,attenteParTable,nbErreurs:()=>etat.erreurs};
 })();
 if('serviceWorker' in navigator && location.protocol!=='file:') window.addEventListener('load',()=>{
@@ -1009,6 +1055,7 @@ document.getElementById('loginForm').addEventListener('submit', async (e)=>{
       authMode='signup'; document.getElementById('toggleSignup').click();
       preparerEcranConnexion();
     } else {
+      try{ localStorage.setItem('aluexpert_appareil_confiance',document.getElementById('authConfiance')?.checked?'1':'0'); }catch(_){}
       await connecterUtilisateur(email,password);
       document.getElementById('authPassword').value='';
       await enterApp();
@@ -1016,13 +1063,21 @@ document.getElementById('loginForm').addEventListener('submit', async (e)=>{
   }catch(err){ showAuthMsg(err.message||'Erreur', true); }
   finally{ btn.disabled=false; }
 });
-async function handleLogout(auto){
+async function handleLogout(auto,effacer){
   const n=HL.enAttente();
+  const uidSortant=CURRENT_USER?.id;
+  if(effacer && !auto && HL.horsLigne() && !confirm("Vous êtes hors ligne : après l'effacement, vous ne pourrez plus ouvrir la session avant le retour d'internet. Continuer ?")) return;
   if(!auto && (n||(HL.horsLigne()&&!hlComptes()[CURRENT_USER?.id])) && !confirm((n?`${n} opération(s) saisie(s) hors ligne ne sont pas encore envoyées au serveur : elles restent sur cet appareil et partiront à la prochaine connexion.\n`:'')+(HL.horsLigne()&&!hlComptes()[CURRENT_USER?.id]?"Vous êtes hors ligne : impossible de vous reconnecter avant le retour du réseau.\n":'')+'Se déconnecter quand même ?')) return;
   clearInterval(window._session?.minuteur); validationsTempsReelArreter(); document.getElementById('hlVerrou')?.remove(); window._rbac.loaded=false; window._rbac.monProfil=null; window._REF={familles:null,unites:null}; window._affect.charge=false; window.APP_PARAMS=null; document.getElementById('modalMdp')?.remove();
   // Déconnexion de CET appareil seulement : la session du serveur reste valable pour la reconnexion hors ligne ;
   // les données gardées sur l'appareil (rangées par utilisateur) sont conservées pour travailler sans internet.
   await sb.auth.signOut({scope:'local'}).catch(()=>{}); try{ localStorage.removeItem(sb.auth.storageKey); }catch(e){}
+  // Appareil non fiable ou effacement demandé : les copies de lecture disparaissent ; la file d'attente reste tant qu'elle n'est pas envoyée
+  if(effacer || !HL.appareilConfiance()){
+    try{ await HL.viderLectures(); if(!n) await HL.viderTout(); if(uidSortant) hlOublierCompte(uidSortant);
+      ['aluexpert_verrou','aluexpert_pos_pdv'].forEach(k=>localStorage.removeItem(k)); Object.keys(localStorage).filter(k=>k.startsWith('aluexpert-inventaire-')).forEach(k=>localStorage.removeItem(k));
+      if(effacer && !n) localStorage.removeItem('aluexpert_appareil_confiance'); }catch(e){}
+  }
   CURRENT_USER=null; document.getElementById('appScreen').classList.add('hidden'); document.getElementById('authScreen').classList.remove('hidden'); preparerEcranConnexion(); }
 async function enterApp(){
   let {data:{user},error:eUser}=await sb.auth.getUser();
@@ -13684,11 +13739,12 @@ async function caisseSauverBon(type,sessionId){
   if(compteImputation && compteEstRegroupement(compteImputation)) compteImputation='';
   if(bonExigeValidation(montant,false)){
     // Circuit DG : demande soumise à validation — le bon n'entre dans le solde qu'une fois approuvé
-    const d=await creerDemandeCaisse({caisse_id:caisse.id,session_id:sessionId,type,montant,date_mouvement,motif,beneficiaire:beneficiaire||null,projet_id:chantierValeur('bon'),...(compteImputation?{compte_imputation:compteImputation}:{})});
+    const prevLiee=document.getElementById('bonPrevId')?.value||null;
+    const d=await creerDemandeCaisse({caisse_id:caisse.id,session_id:sessionId,type,montant,date_mouvement,motif,beneficiaire:beneficiaire||null,projet_id:chantierValeur('bon'),...(prevLiee?{prevision_id:prevLiee}:{}),...(compteImputation?{compte_imputation:compteImputation}:{})});
     if(!d) return;
     const matIds=(document.getElementById('bonMatIds')?.value||'').split(',').filter(Boolean);
     if(matIds.length) await matMarquerRegle(matIds,'Demande '+d.numero,null);   // lignes « en validation » jusqu'à la décision
-    const prevId=document.getElementById('bonPrevId')?.value; if(prevId) await sb.rpc('caisse_prevision_realiser',{p_id:prevId,p_bon_numero:d.numero});
+    // la prévision liée passe à « réalisée » automatiquement à la validation de la demande (serveur)
     closeModal(); await showPage('caisse-detail'); majBadgeValidations(); demandeEnvoyeeModal(d,caisse.nom); return;
   }
   const {count}=await sb.from('caisse_mouvements').select('id',{count:'exact',head:true}).eq('caisse_id',caisse.id);
@@ -16360,15 +16416,18 @@ async function appelFonctionServeur(nom,corps,avecSession){
    passe (jamais le mot de passe) et copie de la session, tenue à jour à chaque renouvellement du jeton. Hors ligne, ce
    compte peut se reconnecter avec son mot de passe : la session est restaurée localement (même niveau de protection que
    la session ouverte, déjà gardée sur l'appareil) et renouvelée auprès du serveur au retour du réseau. */
+/* Appareils existants (comptes déjà mémorisés ou session ouverte) : considérés de confiance pour ne pas casser le hors-ligne en place. */
+try{ if(localStorage.getItem('aluexpert_appareil_confiance')===null && (Object.keys(JSON.parse(localStorage.getItem('aluexpert_hl_comptes')||'{}')).length || Object.keys(localStorage).some(k=>k.startsWith('sb-')&&localStorage.getItem(k)))) localStorage.setItem('aluexpert_appareil_confiance','1'); }catch(_){}
 const HL_COMPTES='aluexpert_hl_comptes', HL_HORS_LIGNE_MAX_JOURS=30;   // au-delà, un compte désactivé entre-temps garderait l'accès
 function hlComptes(){ try{ return JSON.parse(localStorage.getItem(HL_COMPTES)||'{}')||{}; }catch(e){ return {}; } }
 function hlComptesEcrire(m){ try{ localStorage.setItem(HL_COMPTES,JSON.stringify(m)); }catch(e){} }
 async function hlMemoriserCompte(identifiant,mdp){
   try{
+    if(!HL.appareilConfiance()) return;     // appareil non marqué « de confiance » : aucune reconnexion hors ligne mémorisée
     const session=(await sb.auth.getSession()).data.session; if(!session?.user?.id||!crypto.subtle) return;
     const uid=session.user.id, m=hlComptes(), sel=HL.uuid();
     const ids=[...new Set([identifiant,session.user.email,...(m[uid]?.ids||[])].filter(Boolean).map(x=>String(x).trim().toLowerCase()))];
-    m[uid]={ids,sel,h:await empreinteMdp(mdp,sel),session,nom:m[uid]?.nom||identifiant,t:Date.now()};
+    m[uid]={ids,sel,h:await empreinteMdp(mdp,sel),sess:await HL.chiffrer(JSON.stringify(session)),nom:m[uid]?.nom||identifiant,t:Date.now()};
     hlComptesEcrire(m);
   }catch(e){}
 }
@@ -16380,16 +16439,19 @@ async function connecterHorsLigne(identifiant,motDePasse){
   const c=m[uid];
   if(await empreinteMdp(motDePasse,c.sel)!==c.h) throw new Error('Mot de passe incorrect.');
   if(Date.now()-(+c.t||0)>HL_HORS_LIGNE_MAX_JOURS*86400000) throw new Error(`📴 Ce compte n'a pas été vérifié par le serveur depuis plus de ${HL_HORS_LIGNE_MAX_JOURS} jours : reconnectez-vous une fois avec internet.`);
-  localStorage.setItem(sb.auth.storageKey,JSON.stringify(c.session));
+  const sessionLocale=c.sess?JSON.parse(await HL.dechiffrer(c.sess)||'null'):c.session;
+  if(!sessionLocale) throw new Error('Session de cet appareil illisible : reconnectez-vous une fois avec internet.');
+  localStorage.setItem(sb.auth.storageKey,JSON.stringify(sessionLocale));
   localStorage.setItem('aluexpert_verrou',JSON.stringify({uid,sel:c.sel,h:c.h}));
   const {data}=await sb.auth.getSession();
   if(!data?.session) throw new Error("Session de cet appareil illisible : reconnectez-vous une fois avec internet.");
 }
-sb.auth.onAuthStateChange((evt,session)=>{   // copie de session tenue à jour (jeton renouvelé)
+sb.auth.onAuthStateChange(async (evt,session)=>{   // copie de session tenue à jour (jeton renouvelé), chiffrée
   if(!session?.user?.id) return;
+  const c0=hlComptes()[session.user.id]; if(!c0||!HL.appareilConfiance()) return;
+  const txt=JSON.stringify(session), sess=await HL.chiffrer(txt);
   const m=hlComptes(), c=m[session.user.id]; if(!c) return;
-  if(c.session?.refresh_token===session.refresh_token&&c.session?.access_token===session.access_token) return;
-  c.session=session; c.t=Date.now(); hlComptesEcrire(m);
+  c.sess=sess; delete c.session; c.t=Date.now(); hlComptesEcrire(m);
 });
 async function connecterUtilisateur(identifiant,motDePasse){
   if(HL.horsLigne()) return connecterHorsLigne(identifiant,motDePasse);
