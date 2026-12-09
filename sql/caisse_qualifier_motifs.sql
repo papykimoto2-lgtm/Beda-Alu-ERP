@@ -27,6 +27,8 @@ begin
   if m ~ '(^| )CIE( |$)' then return '6052'; end if;
   if m ~ '(^| )PRIMES?( |$)' then return '661'; end if;
   if m ~ '(^| )DONS?( |$)|CAREME' then return '658'; end if;
+  if m ~ 'DOUANE|DEDOUAN' then return '648'; end if;
+  if m ~ '(^| )(FERRONNERIE|GABARITS?|VOLETS?|AUVENTS?|AVENTS?|JALOUSI?E|JALOUSQIE|RAMPES?|PARSOL|POLYCARBONATE|MACONNERIE|CHANTIER|TRAVAUX|COMPLEMENT|SUPPLEMENT|SUPLEMENT|PORTES?)( |$)' then return '602'; end if;
   return null;
 end $$;
 
