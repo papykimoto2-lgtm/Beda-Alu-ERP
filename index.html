@@ -12497,10 +12497,50 @@ function syscoCalculs(bal){
   B.DZ=B.DF+B.DP+B.DT+B.DV;
   return {R,B};
 }
+/* Composition de chaque rubrique : [préfixes, exclusions, mode S=solde net D=soldes débiteurs C=soldes créditeurs, signe]. Doit rester identique à syscoCalculs (vérifié par test). */
+const SYSCO_DRILL=(()=>{ const P=(pf,sg=1,ex=[])=>[pf,ex,'S',sg], D=(pf,ex=[])=>[pf,ex,'D',1], C=(pf,ex=[])=>[pf,ex,'C',1];
+  return {
+  TA:[P(['701'],-1)],RA:[P(['601'])],RB:[P(['6031'])],TB:[P(['702','703','704'],-1)],TC:[P(['705','706'],-1)],TD:[P(['707'],-1)],
+  TE:[P(['73'],-1)],TF:[P(['72'],-1)],TG:[P(['71'],-1)],TH:[P(['75'],-1)],TI:[P(['781'],-1)],
+  RC:[P(['602'])],RD:[P(['6032'])],RE:[P(['604','605','608'])],RF:[P(['6033'])],RG:[P(['61'])],RH:[P(['62','63'])],RI:[P(['64'])],RJ:[P(['65'])],RK:[P(['66'])],
+  TJ:[P(['791','798','799'],-1)],RL:[P(['681','691'])],TK:[P(['77'],-1)],TL:[P(['797'],-1)],TM:[P(['787'],-1)],RM:[P(['67'])],RN:[P(['697'])],
+  TN:[P(['82'],-1)],TO:[P(['84','86','88'],-1)],RO:[P(['81'])],RP:[P(['83','85'])],RQ:[P(['87'])],RS:[P(['89'])],XI:[P(['6','7','8'],-1)],
+  AD:[P(['21','281','291'])],AE:[P(['22','23','24','282','283','284','292','293','294'])],AF:[P(['25','295'])],AG:[P(['26','27','296','297'])],
+  BA:[D(['48']),P(['498'])],BB:[P(['3'])],BH:[D(['40'])],BI:[D(['41']),P(['491'])],
+  BJ:[D(['42','43','44','45','46','47'],['478','479']),P(['490','492','493','494','495','496','497'])],
+  BQ:[D(['50'])],BR:[D(['51'])],BS:[D(['52','53','54','55','56','57','58']),P(['59'],1,['599'])],BU:[D(['478','479'])],
+  CA:[P(['10'],-1,['105','106','109'])],CB:[P(['109'],-1)],CD:[P(['105'],-1)],CE:[P(['106'],-1)],CF:[P(['11'],-1,['118'])],CG:[P(['118'],-1)],
+  CH:[P(['12'],-1)],CJ:[P(['13'],-1),'RESULTAT'],CL:[P(['14'],-1)],CM:[P(['15'],-1)],
+  DA:[P(['16','18'],-1)],DB:[P(['17'],-1)],DC:[P(['19'],-1)],
+  DH:[C(['48']),P(['499'],-1)],DI:[C(['41'])],DJ:[C(['40'])],DK:[C(['42','43','44'])],DM:[C(['45','46','47'],['478','479'])],
+  DQ:[C(['564','565'])],DR:[C(['50','51','52','53','54','55','56','57','58'],['564','565']),P(['599'],-1)],DV:[C(['478','479'])]}; })();
+function syscoDetailRubrique(ref,bal){
+  const rows=[]; let res=0;
+  (SYSCO_DRILL[ref]||[]).forEach(part=>{
+    if(part==='RESULTAT'){ res=syscoCalculs(bal).R.XI; return; }
+    const [pf,ex,mode,sg]=part;
+    bal.forEach(b=>{ if(!pf.some(x=>b.code.startsWith(x))||ex.some(x=>b.code.startsWith(x))) return;
+      const v=mode==='D'?Math.max(0,b.solde):mode==='C'?Math.max(0,-b.solde):sg*b.solde;
+      if(v) rows.push({code:b.code,debit:b.debit,credit:b.credit,v}); });
+  });
+  return {rows:rows.sort((a,b)=>a.code.localeCompare(b.code)),res};
+}
+function comptaVoirComptes(ref){
+  const bal=window._syscoBal||[], {rows,res}=syscoDetailRubrique(ref,bal);
+  const lib=[...SYSCO_BILAN_ACTIF,...SYSCO_BILAN_PASSIF,...SYSCO_RESULTAT].find(x=>x[0]===ref)?.[1]||ref;
+  const tot=rows.reduce((s,r)=>s+r.v,0)+res;
+  openModal(`<div class="flex justify-between items-center mb-3"><h3 class="font-bold">${escapeHtml(ref)} — ${escapeHtml(lib)}</h3><button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button></div>
+    <div class="overflow-x-auto" style="max-height:60vh;overflow-y:auto"><table class="w-full text-sm"><thead><tr><th>Compte</th><th>Libellé</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Montant</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr class="cursor-pointer hover:bg-gray-50" title="Ouvrir le grand livre" onclick="window._compta.grandLivreCompte='${escapeHtml(r.code)}';window._compta.glSous=false;window._compta.cycleView='grand_livre';closeModal();showPage('comptabilite')"><td class="whitespace-nowrap">${escapeHtml(r.code)}</td><td>${escapeHtml(compteLabel(r.code).replace(/^\S+\s*[—-]?\s*/,''))}</td><td class="text-right">${money(r.debit)}</td><td class="text-right">${money(r.credit)}</td><td class="text-right font-semibold ${r.v<0?'text-red-600':''}">${money(r.v)}</td></tr>`).join('')}
+    ${res?`<tr><td colspan="4" class="text-gray-500">Résultat de l’exercice non clôturé (classes 6, 7, 8)</td><td class="text-right font-semibold">${money(res)}</td></tr>`:''}
+    ${rows.length||res?'':'<tr><td colspan="5" class="text-center text-gray-400 p-4">Aucun compte mouvementé.</td></tr>'}</tbody>
+    <tfoot><tr class="font-bold border-t-2"><td colspan="4">Total rubrique</td><td class="text-right">${money(tot)}</td></tr></tfoot></table></div>`);
+}
 function syscoTable(titre,lignes,V,couleur){
   return `<div class="card p-0 overflow-hidden"><div class="px-4 py-2 font-bold text-white" style="background:${couleur}">${titre}</div><table class="w-full text-sm"><tbody>${lignes.map(([ref,lib,style])=>{
     const v=V[ref]||0, tot=style==='t', sol=style==='s';
-    return `<tr class="${tot?'bg-slate-100 font-bold':sol?'bg-indigo-50 font-bold text-indigo-900':''}"><td class="text-xs text-gray-400 w-10 pl-3">${ref}</td><td class="${tot||sol?'':'pl-2'}">${lib}</td><td class="text-right pr-4 whitespace-nowrap ${v<0?'text-red-600':''}">${money(v)}</td></tr>`;
+    const voir=SYSCO_DRILL[ref]?` <a class="noprint text-xs text-indigo-600 cursor-pointer hover:underline whitespace-nowrap" onclick="comptaVoirComptes('${ref}')">voir comptes</a>`:'';
+    return `<tr class="${tot?'bg-slate-100 font-bold':sol?'bg-indigo-50 font-bold text-indigo-900':''}"><td class="text-xs text-gray-400 w-10 pl-3">${ref}</td><td class="${tot||sol?'':'pl-2'}">${lib}${voir}</td><td class="text-right pr-4 whitespace-nowrap ${v<0?'text-red-600':''}">${money(v)}</td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 const SYSCO_BILAN_ACTIF=[['AD','Immobilisations incorporelles'],['AE','Immobilisations corporelles'],['AF','Avances et acomptes versés sur immobilisations'],['AG','Immobilisations financières'],['AZ','TOTAL ACTIF IMMOBILISÉ','t'],
@@ -12519,7 +12559,7 @@ const SYSCO_RESULTAT=[['TA','Ventes de marchandises (701)'],['RA','Achats de mar
   ['XG','RÉSULTAT DES ACTIVITÉS ORDINAIRES','s'],['TN','Produits des cessions d’immobilisations (82)'],['TO','Autres produits HAO (84, 86, 88)'],['RO','Valeurs comptables des cessions (81)'],['RP','Autres charges HAO (83, 85)'],['XH','RÉSULTAT HORS ACTIVITÉS ORDINAIRES','s'],
   ['RQ','Participation des travailleurs (87)'],['RS','Impôts sur le résultat (89)'],['XI','RÉSULTAT NET','s']];
 async function comptaRenderBilan(host){
-  const bal=await comptaCalculerBalance(), {B}=syscoCalculs(bal);
+  const bal=await comptaCalculerBalance(), {B}=syscoCalculs(bal); window._syscoBal=bal;
   const ecart=B.BZ-B.DZ;
   window._syscoEtat={titre:'BILAN',html:()=>`<div class="grid md:grid-cols-2 gap-4">${syscoTable('ACTIF',SYSCO_BILAN_ACTIF,B,'#1e3a8a')}${syscoTable('PASSIF',SYSCO_BILAN_PASSIF,B,'#7c2d12')}</div>`};
   host.innerHTML=`${await comptaBrouillonsAlerteHtml()}<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><div><h3 class="font-bold">Bilan SYSCOHADA révisé — exercice ${window._compta.annee}</h3><p class="text-xs text-gray-500">Système normal. Les comptes de tiers et de trésorerie sont classés à l’actif ou au passif selon le sens de leur solde ; le résultat de l’exercice non clôturé est calculé à partir des classes 6, 7 et 8.</p></div><button class="btn btn-outline btn-sm" onclick="comptaImprimerEtat()">🖨 Imprimer</button></div>
@@ -12527,7 +12567,7 @@ async function comptaRenderBilan(host){
     <div class="mt-3 text-center text-sm font-semibold ${Math.abs(ecart)<1?'text-emerald-600':'text-red-600'}">${Math.abs(ecart)<1?'✔ Bilan équilibré (Actif = Passif)':'✕ Écart actif − passif : '+money(ecart)+' — vérifiez les écritures non équilibrées ou les comptes hors plan'}</div>`;
 }
 async function comptaRenderCompteResultat(host){
-  const bal=await comptaCalculerBalance(), {R}=syscoCalculs(bal);
+  const bal=await comptaCalculerBalance(), {R}=syscoCalculs(bal); window._syscoBal=bal;
   window._syscoEtat={titre:'COMPTE DE RÉSULTAT',html:()=>syscoTable('COMPTE DE RÉSULTAT — en FCFA',SYSCO_RESULTAT,R,'#065f46')};
   host.innerHTML=`${await comptaBrouillonsAlerteHtml()}<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><div><h3 class="font-bold">Compte de résultat SYSCOHADA révisé — exercice ${window._compta.annee}</h3><p class="text-xs text-gray-500">Présentation en liste avec les soldes significatifs de gestion (marge commerciale, valeur ajoutée, EBE, résultats d’exploitation, financier, HAO et net).</p></div><button class="btn btn-outline btn-sm" onclick="comptaImprimerEtat()">🖨 Imprimer</button></div>
     <div class="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-4">${window._syscoEtat.html()}
