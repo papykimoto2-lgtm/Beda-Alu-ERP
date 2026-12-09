@@ -12509,24 +12509,52 @@ async function comptaRenderDashboard(host){
   }catch(e){ host.innerHTML=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; }
 }
 /* ===== État des dépenses engagées par client et par chantier (vue v_depenses_chantier) ===== */
-async function tiersDepensesCalc(q){
+async function tiersDepensesCharger(force){
+  const C=window._compta; if(!force&&C._depRows&&Date.now()-C._depT<60000) return C._depRows;
   const rows=[]; for(let o=0;;o+=1000){ const {data,error}=await sb.from('v_depenses_chantier').select('*').range(o,o+999); if(error) throw error; rows.push(...data); if(data.length<1000) break; }
-  const k=String(q||'').trim().toLowerCase();
-  const sel=rows.filter(r=>(r.materiel_engage>0||r.decaisse_caisse>0)&&(!k||[r.client,r.client_code,r.code,r.libelle,r.n_facture].some(v=>String(v||'').toLowerCase().includes(k))));
-  const par={}; sel.forEach(r=>{ const c=par[r.client_id||'-']=par[r.client_id||'-']||{client:r.client,code:r.client_code,ch:[],engage:0,paye:0,reste:0,caisse:0,marche:0}; c.ch.push(r); c.engage+=+r.materiel_engage; c.paye+=+r.materiel_paye; c.reste+=+r.materiel_reste; c.caisse+=+r.decaisse_caisse; c.marche+=+(r.marche||0); });
-  const clients=Object.values(par).sort((a,b)=>b.engage-a.engage);
+  C._depRows=rows; C._depT=Date.now(); return rows;
+}
+const DEP_PAGE=20;
+function tiersDepensesCalc(){
+  const C=window._compta, F=C.depFiltre=C.depFiltre||{client:'',chantier:'',reste:false,tri:'engage',page:0,ouverts:{}};
+  const kc=idnNorm(F.client||''), kh=idnNorm(F.chantier||'');
+  const sel=(C._depRows||[]).filter(r=>(r.materiel_engage>0||r.decaisse_caisse>0)&&(!kc||idnNorm((r.client||'')+' '+(r.client_code||'')).includes(kc))&&(!kh||idnNorm([r.code,r.libelle,r.n_facture].join(' ')).includes(kh))&&(!F.reste||r.materiel_reste>0.5));
+  const par={}; sel.forEach(r=>{ const id=r.client_id||'-', c=par[id]=par[id]||{id,client:r.client,code:r.client_code,ch:[],engage:0,paye:0,reste:0,caisse:0,marche:0}; c.ch.push(r); c.engage+=+r.materiel_engage; c.paye+=+r.materiel_paye; c.reste+=+r.materiel_reste; c.caisse+=+r.decaisse_caisse; c.marche+=+(r.marche||0); });
+  const tri={engage:(a,b)=>b.engage-a.engage,reste:(a,b)=>b.reste-a.reste,caisse:(a,b)=>b.caisse-a.caisse,nom:(a,b)=>String(a.client).localeCompare(String(b.client),'fr')}[F.tri]||((a,b)=>b.engage-a.engage);
+  const clients=Object.values(par).sort(tri);
   const T=clients.reduce((t,c)=>({engage:t.engage+c.engage,paye:t.paye+c.paye,reste:t.reste+c.reste,caisse:t.caisse+c.caisse,marche:t.marche+c.marche,ch:t.ch+c.ch.length}),{engage:0,paye:0,reste:0,caisse:0,marche:0,ch:0});
-  return window._tiersDep={clients,T};
+  const pages=Math.max(1,Math.ceil(clients.length/DEP_PAGE)); F.page=Math.min(Math.max(0,F.page||0),pages-1);
+  return window._tiersDep={clients,T,F,pages};
+}
+function tiersDepensesCorps(D){
+  const {clients,T,F,pages}=D, tout=!!(F.chantier||'').trim();   // une recherche de chantier déplie les clients concernés
+  const vis=clients.slice(F.page*DEP_PAGE,(F.page+1)*DEP_PAGE);
+  const ligne=(c)=>{ const ouvert=tout||F.ouverts[c.id];
+    return `<tr style="background:#f5f3ff;cursor:pointer" onclick="tiersDepensesToggle('${c.id}')"><td><b>${ouvert?'▾':'▸'} ${escapeHtml(c.client)}</b> <span class="text-xs text-gray-400">${escapeHtml(c.code||'')} · ${c.ch.length} chantier(s)</span></td><td class="text-right font-semibold">${c.marche?money(c.marche):'—'}</td><td class="text-right font-semibold">${money(c.engage)}</td><td class="text-right font-semibold">${money(c.paye)}</td><td class="text-right font-semibold ${c.reste>0?'text-rose-700':''}">${money(c.reste)}</td><td class="text-right font-semibold">${money(c.caisse)}</td></tr>`
+    +(ouvert?c.ch.map(r=>`<tr><td class="pl-6 text-sm">${escapeHtml(r.code)} <span class="text-xs text-gray-400">${escapeHtml(r.n_facture||'')}</span></td><td class="text-right text-sm">${r.marche!=null?money(r.marche):'—'}</td><td class="text-right text-sm">${money(r.materiel_engage)}</td><td class="text-right text-sm">${money(r.materiel_paye)}</td><td class="text-right text-sm ${r.materiel_reste>0?'text-rose-700':''}">${money(r.materiel_reste)}</td><td class="text-right text-sm">${money(r.decaisse_caisse)}</td></tr>`).join(''):''); };
+  return `<div class="grid sm:grid-cols-4 gap-3 mb-3">${[['Clients',clients.length],['Chantiers',T.ch],['Matériel engagé',money(T.engage)],['Décaissé en caisse',money(T.caisse)]].map(([l,v])=>`<div class="card p-3"><div class="text-xs text-gray-400">${l}</div><div class="text-lg font-black">${v}</div></div>`).join('')}</div>
+    <div class="card" style="max-height:62vh;overflow:auto"><table><thead style="position:sticky;top:0;background:#fff;z-index:1"><tr><th>Client / chantier</th><th class="text-right">Marché</th><th class="text-right">Matériel engagé</th><th class="text-right">Payé</th><th class="text-right">Reste à payer</th><th class="text-right">Décaissé caisse</th></tr></thead><tbody>
+    ${vis.map(ligne).join('')||'<tr><td colspan="6" class="text-center text-gray-400 py-6">Aucune dépense pour ces filtres.</td></tr>'}
+    </tbody><tfoot style="position:sticky;bottom:0;background:#fff"><tr style="font-weight:800"><td>Total (${clients.length} client(s))</td><td class="text-right">${money(T.marche)}</td><td class="text-right">${money(T.engage)}</td><td class="text-right">${money(T.paye)}</td><td class="text-right">${money(T.reste)}</td><td class="text-right">${money(T.caisse)}</td></tr></tfoot></table></div>
+    ${pages>1?`<div class="flex items-center justify-center gap-3 mt-3 text-sm"><button class="btn btn-outline btn-sm" ${F.page<=0?'disabled':''} onclick="tiersDepensesPage(-1)">← Précédent</button><span>Page ${F.page+1} / ${pages}</span><button class="btn btn-outline btn-sm" ${F.page>=pages-1?'disabled':''} onclick="tiersDepensesPage(1)">Suivant →</button></div>`:''}`;
 }
 function tiersDepensesHtml(D){
-  const {clients,T}=D;
-  return `<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><p class="text-xs text-gray-500 max-w-3xl">Dépenses engagées par chantier, regroupées par client : matériel affecté (engagé / payé / reste à payer) et décaissements de caisse imputés au chantier. Marché = devis, à défaut montant saisi. Ces dépenses sont des coûts : elles n’entrent pas dans la balance clients.</p><button class="btn btn-outline btn-sm" onclick="tiersDepensesExcel()">⬇ Excel</button></div>
-    <div class="grid sm:grid-cols-4 gap-3 mb-3">${[['Clients',clients.length],['Chantiers',T.ch],['Matériel engagé',money(T.engage)],['Décaissé en caisse',money(T.caisse)]].map(([l,v])=>`<div class="card p-3"><div class="text-xs text-gray-400">${l}</div><div class="text-lg font-black">${v}</div></div>`).join('')}</div>
-    <div class="card overflow-x-auto"><table><thead><tr><th>Client / chantier</th><th class="text-right">Marché</th><th class="text-right">Matériel engagé</th><th class="text-right">Payé</th><th class="text-right">Reste à payer</th><th class="text-right">Décaissé caisse</th></tr></thead><tbody>
-    ${clients.map(c=>`<tr style="background:#f5f3ff"><td><b>${escapeHtml(c.client)}</b> <span class="text-xs text-gray-400">${escapeHtml(c.code||'')} · ${c.ch.length} chantier(s)</span></td><td class="text-right font-semibold">${c.marche?money(c.marche):'—'}</td><td class="text-right font-semibold">${money(c.engage)}</td><td class="text-right font-semibold">${money(c.paye)}</td><td class="text-right font-semibold ${c.reste>0?'text-rose-700':''}">${money(c.reste)}</td><td class="text-right font-semibold">${money(c.caisse)}</td></tr>
-      ${c.ch.map(r=>`<tr><td class="pl-6 text-sm">${escapeHtml(r.code)} <span class="text-xs text-gray-400">${escapeHtml(r.n_facture||'')}</span></td><td class="text-right text-sm">${r.marche!=null?money(r.marche):'—'}</td><td class="text-right text-sm">${money(r.materiel_engage)}</td><td class="text-right text-sm">${money(r.materiel_paye)}</td><td class="text-right text-sm ${r.materiel_reste>0?'text-rose-700':''}">${money(r.materiel_reste)}</td><td class="text-right text-sm">${money(r.decaisse_caisse)}</td></tr>`).join('')}`).join('')||'<tr><td colspan="6" class="text-center text-gray-400 py-6">Aucune dépense pour ces filtres.</td></tr>'}
-    <tr style="font-weight:800"><td>Total</td><td class="text-right">${money(T.marche)}</td><td class="text-right">${money(T.engage)}</td><td class="text-right">${money(T.paye)}</td><td class="text-right">${money(T.reste)}</td><td class="text-right">${money(T.caisse)}</td></tr></tbody></table></div>`;
+  const F=D.F, inp=(id,ph,v,k)=>`<input id="${id}" style="width:210px" placeholder="${ph}" value="${escapeHtml(v||'')}" oninput="clearTimeout(window._dpT);const x=this.value;window._dpT=setTimeout(()=>tiersDepensesFiltre('${k}',x),250)">`;
+  return `<div class="flex flex-wrap gap-2 items-center mb-3">
+      ${inp('dpClient','🔎 Client (nom, code)…',F.client,'client')}${inp('dpChantier','🏗️ Chantier (code, libellé, n° facture)…',F.chantier,'chantier')}
+      <select style="width:auto" onchange="tiersDepensesFiltre('tri',this.value)">${[['engage','Tri : matériel engagé'],['reste','Tri : reste à payer'],['caisse','Tri : décaissé caisse'],['nom','Tri : nom du client']].map(([k,l])=>`<option value="${k}" ${F.tri===k?'selected':''}>${l}</option>`).join('')}</select>
+      <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${F.reste?'checked':''} onchange="tiersDepensesFiltre('reste',this.checked)"> Avec reste à payer</label>
+      <button class="btn btn-outline btn-sm" onclick="tiersDepensesTout(true)">▾ Tout déplier</button><button class="btn btn-outline btn-sm" onclick="tiersDepensesTout(false)">▸ Tout replier</button>
+      <button class="btn btn-outline btn-sm" onclick="tiersDepensesExcel()">⬇ Excel</button>
+    </div>
+    <p class="text-xs text-gray-500 mb-3">Dépenses engagées par chantier, regroupées par client (cliquer un client pour déplier ses chantiers). Marché = devis, à défaut montant saisi. Ces dépenses sont des coûts : elles n’entrent pas dans la balance clients.</p>
+    <div id="depCorps">${tiersDepensesCorps(D)}</div>`;
 }
+function tiersDepensesMaj(){ const z=document.getElementById('depCorps'); if(z) z.innerHTML=tiersDepensesCorps(tiersDepensesCalc()); }
+function tiersDepensesFiltre(k,v){ const F=window._compta.depFiltre; F[k]=v; F.page=0; tiersDepensesMaj(); }
+function tiersDepensesToggle(id){ const F=window._compta.depFiltre; F.ouverts[id]=!F.ouverts[id]; tiersDepensesMaj(); }
+function tiersDepensesTout(o){ const F=window._compta.depFiltre; F.ouverts={}; if(o) (window._tiersDep.clients||[]).forEach(c=>{ F.ouverts[c.id]=true; }); tiersDepensesMaj(); }
+function tiersDepensesPage(d){ const F=window._compta.depFiltre; F.page+=d; tiersDepensesMaj(); const z=document.getElementById('depCorps'); if(z) z.scrollIntoView({block:'start'}); }
 async function tiersDepensesExcel(){
   const D=window._tiersDep; if(!D) return;
   const ent=['Client','Code client','Chantier','N° facture','Marché','Matériel engagé','Payé','Reste à payer','Décaissé caisse'];
@@ -12544,11 +12572,12 @@ async function tiersDepensesExcel(){
 async function comptaRenderTiers(host){
   const C=window._compta; C.tiersFiltre=C.tiersFiltre||{type:'client',q:'',au:'',mouvementes:false,nonSoldes:false};
   const f=C.tiersFiltre; let B;
+  const pDep=f.vue==='depenses'?tiersDepensesCharger().catch(()=>null):null;   // chargé en parallèle de la balance
   try{ B=window._tiersBal=await tiersBalanceCalc(); }catch(e){ host.innerHTML=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; return; }
   const sCell=(s)=>Math.abs(s)<0.5?'<span class="text-gray-300">—</span>':`<span class="${(f.type==='client'?s>0:s<0)?'text-rose-700':'text-emerald-700'} font-semibold">${money(Math.abs(s))} ${s>=0?'D':'C'}</span>`;
   const soldeTot=B.tot.debit-B.tot.credit;
   let anc=''; if(f.vue==='anciennete'){ try{ anc=tiersAncienneteHtml(B,await tiersAncienneteCalc(B)); }catch(e){ anc=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; } }
-  let dep=''; if(f.vue==='depenses'){ try{ dep=tiersDepensesHtml(await tiersDepensesCalc(f.q)); }catch(e){ dep=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; } }
+  let dep=''; if(f.vue==='depenses'){ try{ await pDep; dep=tiersDepensesHtml(tiersDepensesCalc()); }catch(e){ dep=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; } }
   host.innerHTML=`
     <div class="flex flex-wrap justify-between items-start gap-3 mb-3">
       <div><h3 class="font-bold">👥 Comptes tiers — balance auxiliaire ${escapeHtml(B.T.libs.toLowerCase())} ${B.annee}</h3>
@@ -12557,11 +12586,13 @@ async function comptaRenderTiers(host){
     </div>
     <div class="flex flex-wrap gap-2 items-center mb-3">
       <div class="flex rounded-lg border overflow-hidden">${[['solde','Balance'],['anciennete','Relevé & ancienneté'],['depenses','Dépenses par chantier']].map(([k,l])=>`<button class="px-3 py-1.5 text-sm font-semibold ${(f.vue||'solde')===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.vue='${k}';comptaRenderCycleView()">${l}</button>`).join('')}</div>
+      ${f.vue==='depenses'?'':`
       <div class="flex rounded-lg border overflow-hidden">${['client','fournisseur'].map(k=>`<button class="px-3 py-1.5 text-sm font-semibold ${f.type===k?'bg-indigo-600 text-white':''}" onclick="window._compta.tiersFiltre.type='${k}';comptaRenderCycleView()">${TIERS_T[k].libs}</button>`).join('')}</div>
       <input id="tbQ" style="width:220px" placeholder="🔎 Nom, code, compte, téléphone…" value="${escapeHtml(f.q)}" oninput="clearTimeout(window._tbT);const v=this.value;window._tbT=setTimeout(()=>{window._compta.tiersFiltre.q=v;comptaRenderCycleView().then(()=>{const i=document.getElementById('tbQ');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}})},300)">
       <span class="text-xs text-gray-500">Jusqu’au</span><input type="date" style="width:auto" value="${f.au}" onchange="window._compta.tiersFiltre.au=this.value;comptaRenderCycleView()">
       <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.mouvementes?'checked':''} onchange="window._compta.tiersFiltre.mouvementes=this.checked;comptaRenderCycleView()"> Mouvementés seulement</label>
       <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${f.nonSoldes?'checked':''} onchange="window._compta.tiersFiltre.nonSoldes=this.checked;comptaRenderCycleView()"> Non soldés seulement</label>
+      `}
     </div>
     ${f.vue==='depenses'?dep:f.vue==='anciennete'?anc:`<div class="card overflow-x-auto"><table><thead><tr><th>${escapeHtml(B.T.libs.slice(0,-1))}</th><th>Code</th><th>Compte</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th class="text-right">Solde</th><th></th></tr></thead><tbody>
       ${B.lignes.map(r=>`<tr><td><b>${escapeHtml(B.T.nom(r.t))}</b>${r.t.telephone?`<div class="text-xs text-gray-400">${escapeHtml(r.t.telephone)}</div>`:''}</td><td class="text-xs">${escapeHtml(r.t.code||'')}</td><td class="text-xs">${escapeHtml(r.t.compte_code||'—')}</td>
