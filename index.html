@@ -11714,20 +11714,34 @@ function validerSelection(){
 }
 
 /* ---------- Journal / listing des écritures ---------- */
+/* Le serveur plafonne chaque réponse à 1000 lignes : sans pagination, états et listes seraient tronqués en silence.
+   filtres.page (0…) + filtres.taille → une page (le total est dans window._comptaTotalEcritures) ; sinon tout, par blocs de 1000. */
 async function comptaChargerEcritures(filtres){
   filtres=filtres||{};
-  let q=sb.from('compta_ecritures').select('*, compta_lignes(*)').eq('exercice_annee',window._compta.annee).order('date_ecriture',{ascending:false}).order('ref',{ascending:false});
-  if(filtres.journal) q=q.eq('journal_code',filtres.journal);
-  const {data,error}=await q;
-  if(error){ toast(error.message,'error'); return []; }
-  return data||[];
+  const mk=()=>{ let q=sb.from('compta_ecritures').select('*, compta_lignes(*)',filtres.page!=null?{count:'exact'}:undefined).eq('exercice_annee',window._compta.annee).order('date_ecriture',{ascending:false}).order('ref',{ascending:false});
+    if(filtres.journal) q=q.eq('journal_code',filtres.journal);
+    if(filtres.brouillon) q=q.is('valide_le',null);
+    return q; };
+  if(filtres.page!=null){
+    const t=filtres.taille||100, {data,error,count}=await mk().range(filtres.page*t,filtres.page*t+t-1);
+    if(error){ toast(error.message,'error'); return []; }
+    window._comptaTotalEcritures=count||0; return data||[];
+  }
+  const tout=[]; for(let d=0;;d+=1000){
+    const {data,error}=await mk().range(d,d+999);
+    if(error){ toast(error.message,'error'); return tout; }
+    tout.push(...(data||[])); if(!data||data.length<1000) break;
+  }
+  return tout;
 }
 async function comptaRenderJournal(host){
-  const ecritures=await comptaChargerEcritures(window._compta.filtreJournal?{journal:window._compta.filtreJournal}:{});
+  const C=window._compta, TAILLE=100; C.pageJournal=C.pageJournal||0;
+  const ecritures=await comptaChargerEcritures({journal:C.filtreJournal||undefined,page:C.pageJournal,taille:TAILLE});
+  const total=window._comptaTotalEcritures||0, nbPages=Math.max(1,Math.ceil(total/TAILLE));
   window._comptaEcrituresCache=ecritures;
   host.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
-      <select onchange="window._compta.filtreJournal=this.value;comptaRenderCycleView()">
+      <select onchange="window._compta.filtreJournal=this.value;window._compta.pageJournal=0;comptaRenderCycleView()">
         <option value="">Tous les journaux</option>
         ${(window._compta.journaux||[]).map(j=>`<option value="${j.code}" ${j.code===window._compta.filtreJournal?'selected':''}>${j.code} — ${escapeHtml(j.libelle)}</option>`).join('')}
       </select>
@@ -11745,7 +11759,9 @@ async function comptaRenderJournal(host){
           <td class="text-right whitespace-nowrap">${ecrEstValidee(e)?`<button class="text-xs text-amber-600" onclick="contrePasserEcriture('${e.id}')">↩ Contre-passer</button> <button class="text-xs text-gray-500" title="Administrateur uniquement" onclick="devaliderEcriture('${e.id}')">⟲ Dévalider</button>`:`<button class="text-xs text-indigo-600" onclick="ecrOpenEdit('${e.id}')">✎ Modifier</button>`}</td>
         </tr>`;
       }).join('')||'<tr><td colspan="8" class="text-gray-400 p-4 text-center">Aucune écriture.</td></tr>'}</tbody></table>
-    </div>`;
+    </div>
+    <div class="flex items-center justify-between mt-3 text-sm text-gray-500"><span>${total} écriture(s) · page ${C.pageJournal+1} / ${nbPages}</span>
+      <span class="flex gap-2"><button class="btn btn-outline btn-sm" ${C.pageJournal<=0?'disabled':''} onclick="window._compta.pageJournal--;comptaRenderCycleView()">◀ Précédente</button><button class="btn btn-outline btn-sm" ${C.pageJournal>=nbPages-1?'disabled':''} onclick="window._compta.pageJournal++;comptaRenderCycleView()">Suivante ▶</button></span></div>`;
 }
 
 /* ---------- Contrôles comptables (fonction SQL compta_controles) ---------- */
@@ -11778,7 +11794,7 @@ function comptaControlesRender(code){
 /* ---------- Balance générale ---------- */
 /* ---------- Validation / Visa ---------- */
 async function comptaRenderValidation(host){
-  const ecritures=(await comptaChargerEcritures({})).filter(e=>!ecrEstValidee(e));
+  const ecritures=await comptaChargerEcritures({brouillon:true});
   window._comptaEcrituresCache=ecritures;
   host.innerHTML=`
     <div class="flex justify-between items-center mb-3"><div class="text-sm text-gray-500">${ecritures.length} écriture(s) en brouillard</div></div>
@@ -11859,8 +11875,9 @@ async function comptaImporterPlanComptable(){
 /* ---------- Plan comptable arborescent (classes → comptes principaux → divisionnaires → sous-comptes) ---------- */
 window._compta.pcOuverts=window._compta.pcOuverts||{};
 async function comptaMouvementsParCompte(){
-  const ecritures=await comptaChargerEcritures({});
-  const m={}; ecritures.forEach(e=>(e.compta_lignes||[]).forEach(l=>{ const x=m[l.compte_code]=m[l.compte_code]||{debit:0,credit:0,n:0}; x[l.sens==='D'?'debit':'credit']+=+l.montant||0; x.n++; }));
+  const {data,error}=await sb.rpc('compta_balance',{p_annee:window._compta.annee,p_valides:false});
+  if(error){ toast(error.message,'error'); return {}; }
+  const m={}; (data||[]).forEach(r=>{ m[r.code]={debit:+r.debit||0,credit:+r.credit||0,n:+r.n||0}; });
   return m;
 }
 /* Cumul d'un compte et de tout son sous-arbre (par préfixe) */
@@ -11870,8 +11887,8 @@ async function comptaRenderPlanComptable(host){
   const C=window._compta, A=pcArbre(), f=C.pcFiltre=C.pcFiltre||{q:'',classe:'',soldes:false};
   const mvt=f.soldes?await comptaMouvementsParCompte():null;
   const q=f.q.trim().toLowerCase(), recherche=!!(q||f.classe);
-  const {data:usages}=await sb.from('compta_lignes').select('compte_code');
-  const utilises=new Set((usages||[]).map(u=>u.compte_code));
+  const {data:usages}=await sb.rpc('compta_comptes_utilises');
+  const utilises=new Set((usages||[]).map(u=>u.code));
   const {data:caisses}=await sb.from('caisses').select('nom,compte_code');
   // Audit : regroupements déjà mouvementés ou utilisés par un réglage (les écritures automatiques échoueraient)
   const defauts=COMPTES_DEFAUT_CLES.map(d=>({cle:d.cle,lib:d.label,code:requireCompteDefaut(d.cle)}));
@@ -12395,10 +12412,13 @@ async function comptaRenderGrandLivre(host){
   const C=window._compta, compteSel=C.grandLivreCompte||'';
   const inclure=C.glSous!==false;
   // Grand livre officiel : seules les écritures validées (visées) sont définitives et y figurent.
-  const ecritures=compteSel?(await comptaChargerEcritures({})).filter(ecrEstValidee):[];
   const lignes=[];
-  ecritures.forEach(e=>(e.compta_lignes||[]).forEach(l=>{ if(l.compte_code===compteSel||(inclure&&l.compte_code.startsWith(compteSel))) lignes.push({...l,ref:e.ref,date:e.date_ecriture,journal:e.journal_code,piece:e.piece,ecrLibelle:e.libelle}); }));
-  lignes.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:String(a.ref).localeCompare(String(b.ref)));
+  if(compteSel) for(let d=0;;d+=1000){
+    const {data,error}=await sb.rpc('compta_grand_livre',{p_annee:C.annee,p_compte:compteSel,p_sous:inclure}).range(d,d+999);
+    if(error){ toast(error.message,'error'); break; }
+    (data||[]).forEach(l=>lignes.push({compte_code:l.compte_code,sens:l.sens,montant:l.montant,libelle:l.libelle,ref:l.ref,date:l.date_ecriture,journal:l.journal_code,piece:l.piece,ecrLibelle:l.ecr_libelle}));
+    if(!data||data.length<1000) break;
+  }
   let solde=0; const rows=lignes.map(l=>{ solde+=(l.sens==='D'?1:-1)*(+l.montant||0); return {...l,solde}; });
   const totD=lignes.filter(l=>l.sens==='D').reduce((s,l)=>s+(+l.montant||0),0), totC=lignes.filter(l=>l.sens==='C').reduce((s,l)=>s+(+l.montant||0),0);
   const grp=compteSel&&compteEstRegroupement(compteSel);
@@ -12418,18 +12438,14 @@ async function comptaRenderGrandLivre(host){
 async function comptaCalculerBalance(){
   // Balance, Bilan, Compte de résultat et Clôture (qui la réutilisent tous) ne comptent que les écritures
   // validées : une écriture manuelle encore en brouillard ne doit pas fausser les états officiels avant Visa.
-  const ecritures=(await comptaChargerEcritures({})).filter(ecrEstValidee);
-  const map={};
-  ecritures.forEach(e=>(e.compta_lignes||[]).forEach(l=>{
-    map[l.compte_code]=map[l.compte_code]||{debit:0,credit:0};
-    if(l.sens==='D') map[l.compte_code].debit+=+l.montant; else map[l.compte_code].credit+=+l.montant;
-  }));
-  return Object.entries(map).map(([code,v])=>({code,debit:v.debit,credit:v.credit,solde:v.debit-v.credit})).sort((a,b)=>a.code.localeCompare(b.code));
+  const {data,error}=await sb.rpc('compta_balance',{p_annee:window._compta.annee,p_valides:true});
+  if(error){ toast(error.message,'error'); return []; }
+  return (data||[]).map(r=>({code:r.code,debit:+r.debit||0,credit:+r.credit||0,solde:(+r.debit||0)-(+r.credit||0)}));
 }
 function comptaSoldePrefixes(balance,prefixes){ return balance.filter(b=>prefixes.some(p=>b.code.startsWith(p))).reduce((s,b)=>s+b.solde,0); }
 /* Bandeau rappelant que les écritures manuelles non visées n'entrent pas dans l'état affiché */
 async function comptaBrouillonsAlerteHtml(){
-  const n=(await comptaChargerEcritures({})).filter(e=>!ecrEstValidee(e)).length;
+  const {data:nb}=await sb.rpc('compta_brouillons_nb',{p_annee:window._compta.annee}); const n=+nb||0;
   return n?`<div class="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded-lg px-3 py-2 mb-3">⏳ ${n} écriture(s) manuelle(s) en brouillard (non visée${n>1?'s':''}) sur ${window._compta.annee} — non comptées ici tant qu'elles ne sont pas validées dans <b>④ VISA</b>.</div>`:'';
 }
 async function comptaRenderBalance(host){
@@ -12774,7 +12790,7 @@ async function renderComptabilite(el){
       <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
         <div><h2>📗 Comptabilité SYSCOHADA révisé</h2><p class="text-xs text-gray-500">Plan comptable arborescent, comptabilisation automatique de toute l’activité, états financiers normalisés (système normal) — ouverture, saisie, contrôle, visa, états, clôture.</p></div>
         <div class="flex gap-2 items-center flex-wrap">
-          <select onchange="window._compta.annee=+this.value;comptaRenderCycleView()">${window._compta.exercices.map(e=>`<option value="${e.annee}" ${e.annee===window._compta.annee?'selected':''}>${e.annee} ${e.statut==='cloture'?'🔒':''}</option>`).join('')}</select>
+          <select onchange="window._compta.annee=+this.value;window._compta.pageJournal=0;comptaRenderCycleView()">${window._compta.exercices.map(e=>`<option value="${e.annee}" ${e.annee===window._compta.annee?'selected':''}>${e.annee} ${e.statut==='cloture'?'🔒':''}</option>`).join('')}</select>
           <button class="btn btn-primary" onclick="openEcritureModal()">+ Écriture</button>
         </div>
       </div>
