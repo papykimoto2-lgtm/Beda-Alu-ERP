@@ -1204,7 +1204,7 @@ function exigerDroit(moduleCode,action,libelle){
 }
 function exigerPlafond(montant,libelle){
   const role=monRole();
-  const brut=role?role.plafond_validation:null;
+  const brut=plafondEffectif(role);
   if(brut===null||brut===undefined) return true;
   const plafond=+brut;
   const m=Math.abs(+montant||0);
@@ -1221,7 +1221,9 @@ function exigerPlafond(montant,libelle){
    remise des fonds (« décaisser ») et imprime le bon une fois validé. */
 const VALID_MODES={tous:'Tous les bons (règle DG)',plafond:"Au-delà du plafond de l'auteur",aucun:'Circuit désactivé'};
 function validationMode(){ const m=window.APP_PARAMS?.validation_caisse_mode; return m===undefined?'aucun':(m||'tous'); }   // colonne absente = base non migrée
-function monPlafondValidation(){ const r=monRole(); return r&&r.plafond_validation!=null?+r.plafond_validation:null; }
+/* Plafond effectif : plafond personnel de l'utilisateur s'il est renseigné, sinon celui de son rôle (null = illimité) */
+function plafondEffectif(r){ const perso=window._rbac?.monProfil?.plafond_validation_perso; return perso!=null?+perso:(r&&r.plafond_validation!=null?+r.plafond_validation:null); }
+function monPlafondValidation(){ return plafondEffectif(monRole()); }
 function jePeuxValiderMontant(montant){ return jePeuxValider('Caisse',montant); }
 function bonExigeValidation(montant,estTransfert){
   const m=validationMode();
@@ -1449,8 +1451,9 @@ function valPalier(montant){
 /* Miroir client de peut_valider(module, montant) */
 function jePeuxValider(module,montant){
   const r=monRole(); if(!r) return !window._rbac?.provisionne;
+  if(window._rbac?.monProfil?.validation_interdite) return false;
   if(!(r.code==='admin'||peutModule(module,'valider'))) return false;
-  if(r.plafond_validation!=null&&(+montant||0)>+r.plafond_validation) return false;
+  { const pl=plafondEffectif(r); if(pl!=null&&(+montant||0)>pl) return false; }
   return r.code==='admin'||(+r.niveau||0)>=valNiveauRequis(montant);
 }
 function bcValidationRequise(montant){ const b=valHier()?.bon_commande; return !!(b&&b.actif&&(+montant||0)>(+b.seuil||0)); }
@@ -14813,7 +14816,7 @@ async function renderCaisseAffectations(el){
   await Promise.all([chargerAffectations(true),rbacCharger(true)]);
   if(!estGestionnaireCaisse()){ el.innerHTML='<div class="card p-8 text-center text-gray-500">🔒 Réservé aux gestionnaires (administrateur, manager).</div>'; return; }
   const [{data:users},{data:caisses},{data:pdvs},{data:pins,error:ePins}]=await Promise.all([
-    sb.from('profiles').select('id,nom_complet,login,role,role_id,actif,created_at').order('nom_complet'),
+    sb.from('profiles').select('id,nom_complet,login,role,role_id,actif,created_at,plafond_validation_perso,validation_interdite').order('nom_complet'),
     sb.from('caisses').select('id,nom,actif').order('created_at'),
     sb.from('points_vente').select('id,code,nom,actif,caisse_id').order('code'),
     sb.rpc('etat_pins_caisse')
@@ -14842,7 +14845,7 @@ async function renderCaisseAffectations(el){
     <div class="card overflow-x-auto">
       <table>
         <thead>
-          <tr><th rowspan="2">Utilisateur</th><th rowspan="2">Rôle</th><th rowspan="2">Code PIN caisse</th>
+          <tr><th rowspan="2">Utilisateur</th><th rowspan="2">Rôle</th><th rowspan="2">Code PIN caisse</th><th rowspan="2" title="Plafond personnel de validation (remplace celui du rôle)">✅ Validation</th>
             ${(caisses||[]).length?`<th colspan="${caisses.length}" class="text-center" style="border-left:2px solid #e5e7eb">💰 Caisses</th>`:''}
             ${(pdvs||[]).length?`<th colspan="${pdvs.length}" class="text-center" style="border-left:2px solid #e5e7eb">🏪 Points de vente</th>`:''}</tr>
           <tr>${(caisses||[]).map((c,i)=>`<th class="text-center" style="${i===0?'border-left:2px solid #e5e7eb;':''}${c.actif?'':'opacity:.5'}">${escapeHtml(c.nom)}<div class="text-[10px] font-normal ${nbAff(aff.caisses,'caisse_id',c.id)?'text-violet-700':'text-amber-700'}">${nbAff(aff.caisses,'caisse_id',c.id)?nbAff(aff.caisses,'caisse_id',c.id)+' affecté(s)':'ouverte à tous'}</div></th>`).join('')}
@@ -14855,6 +14858,7 @@ async function renderCaisseAffectations(el){
           <td>${estAdmin?`<select onchange="changerRoleUtilisateur('${u.id}',this.value,this)" style="width:auto;padding:4px 6px" data-old="${u.role_id||''}">${(window._rbac.roles||[]).map(r=>`<option value="${r.id}" ${u.role_id===r.id?'selected':''}>${r.icon} ${escapeHtml(r.label)}</option>`).join('')}</select>`:escapeHtml((window._rbac.roles||[]).find(r=>r.id===u.role_id)?.label||u.role||'—')}</td>
           <td class="whitespace-nowrap text-xs">${pinCell(u)}
             <div class="mt-1 flex gap-2"><button class="text-violet-700 font-semibold" onclick="openDefinirPinModal('${u.id}')">${pinMap[u.id]?.a_un_pin?'Réinitialiser':'Définir'}</button>${pinMap[u.id]?.a_un_pin?`<button class="text-red-600 font-semibold" onclick="supprimerPinCaisse('${u.id}')">Retirer</button>`:''}</div></td>
+          <td class="text-xs whitespace-nowrap">${valCell(u,estAdmin)}</td>
           ${(caisses||[]).map((c,i)=>`<td class="text-center" style="${i===0?'border-left:2px solid #e5e7eb':''}">${gest?'<span class="text-xs text-gray-400" title="Accès complet par son rôle">tout</span>':`<input type="checkbox" style="width:18px;height:18px" ${ca(c.id,u.id)?'checked':''} onchange="basculerAffectationCaisse('${c.id}','${u.id}',this.checked,this)">`}</td>`).join('')}
           ${(pdvs||[]).map((p,i)=>{ const a=pa(p.id,u.id); return `<td class="text-center whitespace-nowrap" style="${i===0?'border-left:2px solid #e5e7eb':''}">${gest?'<span class="text-xs text-gray-400" title="Accès complet par son rôle">tout</span>':`<input type="checkbox" style="width:18px;height:18px;vertical-align:middle" ${a?'checked':''} onchange="basculerAffectationPdv('${p.id}','${u.id}',this.checked,this)">
             ${a?`<button title="${a.par_defaut?'Point de vente par défaut':'Définir comme point de vente par défaut'}" onclick="definirPdvParDefaut('${p.id}','${u.id}')" style="font-size:15px;vertical-align:middle;${a.par_defaut?'':'filter:grayscale(1);opacity:.35'}">⭐</button>`:''}`}</td>`; }).join('')}
@@ -14865,6 +14869,21 @@ async function renderCaisseAffectations(el){
       <div>🔑 Le code PIN (4 chiffres) est personnel : il est demandé à l'ouverture d'une séance de caisse. Il est stocké chiffré et n'est jamais réaffiché ; 5 codes faux bloquent l'utilisateur 10 minutes (une réinitialisation lève le blocage).</div>
       <div>👤 Les comptes se créent dans <a href="#" class="text-violet-700 font-semibold" onclick="showPage('parametres');return false">Paramètres → Utilisateurs & Rôles</a> (identifiant + mot de passe provisoire).${estAdmin?'':' Seul un administrateur peut changer les rôles.'}</div>
     </div>`;
+}
+function valCell(u,estAdmin){
+  const role=(window._rbac.roles||[]).find(r=>r.id===u.role_id);
+  const rolePl=role&&role.plafond_validation!=null?money(role.plafond_validation):'illimité';
+  if(!estAdmin) return `${u.validation_interdite?'<span class="text-red-600">⛔ interdit</span>':(u.plafond_validation_perso!=null?money(u.plafond_validation_perso):'<span class="text-gray-400">rôle : '+rolePl+'</span>')}`;
+  return `<input type="number" min="0" id="vp_${u.id}" value="${u.plafond_validation_perso!=null?u.plafond_validation_perso:''}" placeholder="rôle : ${rolePl}" style="width:120px;padding:3px 6px" onchange="majValidationUtilisateur('${u.id}')">
+    <label class="flex items-center gap-1 mt-1 text-red-700"><input type="checkbox" id="vi_${u.id}" ${u.validation_interdite?'checked':''} onchange="majValidationUtilisateur('${u.id}')"> ne peut pas valider</label>`;
+}
+async function majValidationUtilisateur(userId){
+  const v=document.getElementById('vp_'+userId)?.value, interdit=!!document.getElementById('vi_'+userId)?.checked;
+  const perso=v===''||v==null?null:Math.max(0,+v||0);
+  const {error}=await sb.from('profiles').update({plafond_validation_perso:perso,validation_interdite:interdit}).eq('id',userId);
+  if(error){ toast(/plafond_validation_perso|validation_interdite/.test(error.message)?"Exécutez d'abord sql/validation_par_utilisateur.sql dans Supabase.":error.message,'error'); return; }
+  toast('Validation de cet utilisateur mise à jour.');
+  if(userId===CURRENT_USER?.id){ await rbacCharger(true); majBadgeValidations().catch(()=>{}); }
 }
 async function changerRoleUtilisateur(userId,roleId,sel){
   const {error}=await sb.from('profiles').update({role_id:roleId}).eq('id',userId);
