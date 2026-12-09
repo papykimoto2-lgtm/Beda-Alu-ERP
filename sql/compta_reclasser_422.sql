@@ -13,6 +13,7 @@ end $$;
 
 create or replace function public.compta_reclasser_422(p_annee int)
 returns table(pieces int, montant numeric) language plpgsql security invoker set search_path=public as $$
+#variable_conflict use_column
 declare v_ex text; v_max int;
 begin
   if not public.is_admin() then raise exception 'Droit administrateur requis' using errcode='42501'; end if;
