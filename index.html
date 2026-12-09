@@ -3547,6 +3547,7 @@ async function renderProjetForm(el,opts={}){
         <div class="field"><label>Type de chantier *</label>${fieldWrap('🛠️',`<select id="pjType" required>${typeChantierOptions(p.type_chantier)}</select>`)}</div>
         <div class="field"><label>Catégorie</label>${fieldWrap('🏷️',`<select id="pjCategorie"><option ${p.categorie==='Habitation'?'selected':''}>Habitation</option><option ${p.categorie==='Bureau'?'selected':''}>Bureau</option><option ${p.categorie==='Commerce'?'selected':''}>Commerce</option><option ${p.categorie==='Industriel'?'selected':''}>Industriel</option></select>`)}</div>
         <div class="field sm:col-span-2"><label>N° de facture rattaché (relie caisse et stock au chantier)</label><div class="flex gap-2">${fieldWrap('🧾',`<input id="pjNFacture" placeholder="Ex. N°27484" value="${escapeHtml(p.n_facture||'')}">`)}<button type="button" class="btn btn-outline" onclick="pjAutoNFacture()">✨ Auto</button></div></div>
+        <div class="field sm:col-span-2"><label>Montant du marché TTC (FCFA)</label>${fieldWrap('💰',`<input id="pjMontantMarche" type="number" min="0" step="1" placeholder="Valeur contractuelle du chantier" value="${p.montant_marche!=null?p.montant_marche:''}">`)}</div>
         <div class="field"><label>Date début</label>${fieldWrap('📅',`<input id="pjDateDebut" type="date" value="${p.date_debut||''}">`)}</div>
         <div class="field"><label>Date fin</label>${fieldWrap('📅',`<input id="pjDateFin" type="date" value="${p.date_fin||''}">`)}</div>
         <div class="field"><label>Pays</label>${fieldWrap('🌐',`<input id="pjPays" value="${escapeHtml(p.pays||"Côte d'Ivoire")}">`)}</div>
@@ -3602,7 +3603,7 @@ async function renderProjetForm(el,opts={}){
   document.getElementById('projetForm').onsubmit=async (e)=>{
     e.preventDefault();
     const nouveau=!!document.getElementById('pjNouveauClient')?.checked;
-    const rec={libelle:val('pjLibelle'),client_id:nouveau?'':val('pjClient'),categorie:val('pjCategorie'),type_chantier:val('pjType')||null,date_debut:val('pjDateDebut')||null,date_fin:val('pjDateFin')||null,pays:val('pjPays'),commune:val('pjCommune'),quartier:val('pjQuartier'),source:val('pjSource'),responsable:val('pjResponsable'),description:val('pjDescription'),latitude:val('pjLat')?+val('pjLat'):null,longitude:val('pjLng')?+val('pjLng'):null,n_facture:val('pjNFacture')||chantierNumFacture({libelle:val('pjLibelle')})||null};
+    const rec={libelle:val('pjLibelle'),client_id:nouveau?'':val('pjClient'),categorie:val('pjCategorie'),type_chantier:val('pjType')||null,date_debut:val('pjDateDebut')||null,date_fin:val('pjDateFin')||null,pays:val('pjPays'),commune:val('pjCommune'),quartier:val('pjQuartier'),source:val('pjSource'),responsable:val('pjResponsable'),description:val('pjDescription'),latitude:val('pjLat')?+val('pjLat'):null,longitude:val('pjLng')?+val('pjLng'):null,n_facture:val('pjNFacture')||chantierNumFacture({libelle:val('pjLibelle')})||null,montant_marche:val('pjMontantMarche')!==''?Math.round(+val('pjMontantMarche')):null};
     const id=val('pjId');
     let clientCree=null;
     if(nouveau){
@@ -3620,6 +3621,7 @@ async function renderProjetForm(el,opts={}){
       const r=await sb.from('projets').insert(rec).select('id').single(); projetCree=r.data?.id; return r.error;
     };
     error=await ecrire();
+    if(error&&/montant_marche/.test(error.message||'')){ delete rec.montant_marche; toast('Montant du marché non enregistré : exécuter sql/projets_montant_marche.sql','error'); error=await ecrire(); }
     if(error&&/n_facture/.test(error.message||'')){ delete rec.n_facture; toast("N° de facture non enregistré : exécuter sql/projets_n_facture.sql",'error'); error=await ecrire(); }
     const lignesMat=(window._pjMat||[]).filter(m=>m.designation.trim()&&m.quantite>0);
     if(!error&&projetCree&&lignesMat.length){
