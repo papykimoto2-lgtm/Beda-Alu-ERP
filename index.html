@@ -11687,10 +11687,24 @@ async function contrePasserEcriture(id){
 }
 async function validerEcritures(ids){
   if(!ids||!ids.length) return;
-  const now=new Date().toISOString();
-  const {error}=await sb.from('compta_ecritures').update({valide_le:now,valide_par:CURRENT_USER.email}).in('id',ids).is('valide_le',null);
+  const {data,error}=await sb.rpc('compta_viser',{p_ids:ids});
   if(error){ toast(error.message,'error'); return; }
-  toast(`${ids.length} écriture(s) validée(s).`);
+  const ref=data.refuses||[];
+  if(data.vises) toast(`${data.vises} écriture(s) validée(s).`);
+  if(ref.length){
+    openModal(`<h3 class="text-lg font-bold mb-2">⚠️ ${ref.length} écriture(s) non visée(s)</h3>
+      <div class="text-sm text-gray-500 mb-3">Corrigez-les (ou contre-passez) puis relancez le visa. ${data.vises?data.vises+' écriture(s) ont été visées.':''}</div>
+      <div class="card overflow-auto" style="max-height:50vh"><table><thead><tr><th>Réf.</th><th>Motif</th></tr></thead><tbody>${ref.map(r=>`<tr><td class="font-semibold">${escapeHtml(r.ref)}</td><td>${escapeHtml(r.motif)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="flex justify-end mt-3"><button class="btn btn-primary" onclick="closeModal()">Fermer</button></div>`);
+  }
+  comptaRenderCycleView();
+}
+async function devaliderEcriture(id){
+  const motif=prompt('Dévalidation (administrateur) — motif obligatoire :');
+  if(motif===null) return;
+  const {data,error}=await sb.rpc('compta_devalider',{p_ids:[id],p_motif:motif});
+  if(error){ toast(error.message,'error'); return; }
+  toast(data?'Écriture remise au brouillard.':'Aucune écriture modifiée.');
   comptaRenderCycleView();
 }
 function validerSelection(){
@@ -11728,7 +11742,7 @@ async function comptaRenderJournal(host){
           <td>${escapeHtml(e.journal_code)}</td><td>${escapeHtml(e.libelle)}</td>
           <td class="text-right">${money(totD)}</td><td class="text-right">${money(totC)}</td>
           <td>${ecrStatutBadge(e)}</td>
-          <td class="text-right whitespace-nowrap">${ecrEstValidee(e)?`<button class="text-xs text-amber-600" onclick="contrePasserEcriture('${e.id}')">↩ Contre-passer</button>`:`<button class="text-xs text-indigo-600" onclick="ecrOpenEdit('${e.id}')">✎ Modifier</button>`}</td>
+          <td class="text-right whitespace-nowrap">${ecrEstValidee(e)?`<button class="text-xs text-amber-600" onclick="contrePasserEcriture('${e.id}')">↩ Contre-passer</button> <button class="text-xs text-gray-500" title="Administrateur uniquement" onclick="devaliderEcriture('${e.id}')">⟲ Dévalider</button>`:`<button class="text-xs text-indigo-600" onclick="ecrOpenEdit('${e.id}')">✎ Modifier</button>`}</td>
         </tr>`;
       }).join('')||'<tr><td colspan="8" class="text-gray-400 p-4 text-center">Aucune écriture.</td></tr>'}</tbody></table>
     </div>`;
