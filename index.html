@@ -3547,7 +3547,7 @@ async function renderProjetForm(el,opts={}){
         <div class="field"><label>Type de chantier *</label>${fieldWrap('🛠️',`<select id="pjType" required>${typeChantierOptions(p.type_chantier)}</select>`)}</div>
         <div class="field"><label>Catégorie</label>${fieldWrap('🏷️',`<select id="pjCategorie"><option ${p.categorie==='Habitation'?'selected':''}>Habitation</option><option ${p.categorie==='Bureau'?'selected':''}>Bureau</option><option ${p.categorie==='Commerce'?'selected':''}>Commerce</option><option ${p.categorie==='Industriel'?'selected':''}>Industriel</option></select>`)}</div>
         <div class="field sm:col-span-2"><label>N° de facture rattaché (relie caisse et stock au chantier)</label><div class="flex gap-2">${fieldWrap('🧾',`<input id="pjNFacture" placeholder="Ex. N°27484" value="${escapeHtml(p.n_facture||'')}">`)}<button type="button" class="btn btn-outline" onclick="pjAutoNFacture()">✨ Auto</button></div></div>
-        <div class="field sm:col-span-2"><label>Montant du marché TTC (FCFA)</label>${fieldWrap('💰',`<input id="pjMontantMarche" type="number" min="0" step="1" placeholder="Valeur contractuelle du chantier" value="${p.montant_marche!=null?p.montant_marche:''}">`)}</div>
+        <div class="field sm:col-span-2"><label>Montant du marché TTC (FCFA) — utilisé seulement si le chantier n’a pas de devis</label>${fieldWrap('💰',`<input id="pjMontantMarche" type="number" min="0" step="1" placeholder="Valeur contractuelle du chantier" value="${p.montant_marche!=null?p.montant_marche:''}">`)}</div>
         <div class="field"><label>Date début</label>${fieldWrap('📅',`<input id="pjDateDebut" type="date" value="${p.date_debut||''}">`)}</div>
         <div class="field"><label>Date fin</label>${fieldWrap('📅',`<input id="pjDateFin" type="date" value="${p.date_fin||''}">`)}</div>
         <div class="field"><label>Pays</label>${fieldWrap('🌐',`<input id="pjPays" value="${escapeHtml(p.pays||"Côte d'Ivoire")}">`)}</div>
@@ -4269,11 +4269,11 @@ async function renderSuiviChantier(projetId){
     <div class="mb-3 text-sm flex flex-wrap items-center gap-2">🧾 N° de facture du chantier : <b>${escapeHtml(nFact||'non renseigné')}</b>
       ${caisseN.length+stockN.length?`<span class="pill" style="color:#d97706;border-color:#d97706">${caisseN.length} mouvement(s) de caisse et ${stockN.length} de stock trouvés via ce n°</span><button class="btn btn-outline text-xs" onclick="rattacherMouvementsFacture('${projetId}')">🔗 Rattacher définitivement</button>`:(nFact?'<span class="text-xs text-gray-400">aucun mouvement non rattaché trouvé</span>':'<span class="text-xs text-gray-400">renseignez-le dans la fiche du chantier (haut de page)</span>')}
     </div>
-    ${(()=>{ const mm=pjS?.montant_marche!=null?+pjS.montant_marche:null, cout=matL.reduce((t,m)=>t+(+m.montant||0),0);
-      if(mm===null) return `<div class="mb-3 text-xs text-amber-600">💰 Montant du marché non renseigné — à saisir dans la fiche du chantier (« Montant du marché TTC »).</div>`;
+    ${(()=>{ const src=sDevis>0?'devis':(pjS?.montant_marche!=null?'saisi':null), mm=src==='devis'?sDevis:(src==='saisi'?+pjS.montant_marche:null), cout=matL.reduce((t,m)=>t+(+m.montant||0),0);
+      if(mm===null) return `<div class="mb-3 text-xs text-amber-600">💰 Marché non défini — créer un devis pour ce chantier (ou, à défaut, saisir « Montant du marché » dans la fiche).</div>`;
       const marge=mm-cout, pct=mm?Math.round(marge/mm*100):0;
       return `<div class="grid sm:grid-cols-4 gap-3 mb-3">
-      <div class="card p-3"><div class="text-xs text-gray-400">Marché TTC</div><div class="text-lg font-black">${money(mm)}</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Marché TTC</div><div class="text-lg font-black">${money(mm)}</div><div class="text-xs text-gray-400">${src==='devis'?'d’après le devis':'montant saisi (sans devis)'}</div></div>
       <div class="card p-3"><div class="text-xs text-gray-400">Coût du matériel</div><div class="text-lg font-black">${money(cout)}</div></div>
       <div class="card p-3"><div class="text-xs text-gray-400">Marge brute (marché − matériel)</div><div class="text-lg font-black ${marge<0?'text-red-600':'text-emerald-600'}">${money(marge)}</div><div class="text-xs text-gray-400">${pct} % du marché</div></div>
       <div class="card p-3"><div class="text-xs text-gray-400">Reste à facturer</div><div class="text-lg font-black">${money(Math.max(0,mm-sFact))}</div></div></div>`; })()}
