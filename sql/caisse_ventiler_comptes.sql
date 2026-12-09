@@ -23,7 +23,7 @@ begin
   order by mv.date_mouvement, mv.created_at, mv.id limit p_limit;
   create temp table _ecr on commit drop as
   select gen_random_uuid() id, l.*, 'JL-'||p_annee||'-'||lpad((v_max+rn)::text,5,'0') ref from _lot l;
-  insert into compta_ecritures(id,ref,exercice_annee,date_ecriture,journal,piece,libelle,projet_id,source,source_type,source_id,valide_at,valide_par,created_by)
+  insert into compta_ecritures(id,ref,exercice_annee,date_ecriture,journal_code,piece,libelle,projet_id,source,source_type,source_id,valide_le,valide_par,created_by)
   select id,ref,p_annee,date_mouvement::date,'CA',numero,motif,projet_id,'auto','caisse_mouvement',mvt,now(),'Automatique',auth.uid() from _ecr;
   insert into compta_lignes(ecriture_id,compte_code,sens,montant,libelle)
   select id, compte, 'D', montant, motif from _ecr union all select id, caisse_cpt, 'C', montant, motif from _ecr;
