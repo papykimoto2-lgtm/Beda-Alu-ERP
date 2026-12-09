@@ -12457,7 +12457,7 @@ async function ventesImportExecuter(){
   if(typeof comptaRenderCycleView==='function') comptaRenderCycleView();
 }
 async function comptaRenderTiers(host){
-  const C=window._compta; C.tiersFiltre=C.tiersFiltre||{type:'client',q:'',au:'',mouvementes:true,nonSoldes:false};
+  const C=window._compta; C.tiersFiltre=C.tiersFiltre||{type:'client',q:'',au:'',mouvementes:false,nonSoldes:false};
   const f=C.tiersFiltre; let B;
   try{ B=window._tiersBal=await tiersBalanceCalc(); }catch(e){ host.innerHTML=`<div class="text-red-600 text-sm">❌ ${escapeHtml(e.message||e)}</div>`; return; }
   const sCell=(s)=>Math.abs(s)<0.5?'<span class="text-gray-300">—</span>':`<span class="${(f.type==='client'?s>0:s<0)?'text-rose-700':'text-emerald-700'} font-semibold">${money(Math.abs(s))} ${s>=0?'D':'C'}</span>`;
