@@ -11717,7 +11717,7 @@ async function comptaRenderJournal(host){
         <option value="">Tous les journaux</option>
         ${(window._compta.journaux||[]).map(j=>`<option value="${j.code}" ${j.code===window._compta.filtreJournal?'selected':''}>${j.code} — ${escapeHtml(j.libelle)}</option>`).join('')}
       </select>
-      <button class="btn btn-primary" onclick="openEcritureModal()">+ Écriture</button>
+      <div class="flex gap-2"><button class="btn btn-outline" onclick="comptaOuvrirControles()">🔎 Contrôles</button><button class="btn btn-primary" onclick="openEcritureModal()">+ Écriture</button></div>
     </div>
     <div class="card overflow-x-auto">
       <table><thead><tr><th>Réf.</th><th>Date</th><th>Journal</th><th>Libellé</th><th class="text-right">Débit</th><th class="text-right">Crédit</th><th>Statut</th><th></th></tr></thead>
@@ -11732,6 +11732,32 @@ async function comptaRenderJournal(host){
         </tr>`;
       }).join('')||'<tr><td colspan="8" class="text-gray-400 p-4 text-center">Aucune écriture.</td></tr>'}</tbody></table>
     </div>`;
+}
+
+/* ---------- Contrôles comptables (fonction SQL compta_controles) ---------- */
+async function comptaOuvrirControles(code){
+  const annee=window._compta.annee;
+  openModal('<div class="p-6 text-center text-gray-500">Analyse de l\'exercice '+annee+'…</div>');
+  const {data,error}=await sb.rpc('compta_controles',{p_annee:annee});
+  if(error){ closeModal(); toast(error.message,'error'); return; }
+  window._comptaControles=data;
+  comptaControlesRender(code||'');
+}
+function comptaControlesRender(code){
+  const d=window._comptaControles; if(!d) return;
+  const couleur={bloquant:'bg-red-100 text-red-700',avertissement:'bg-amber-100 text-amber-700',info:'bg-sky-100 text-sky-700'};
+  const lignes=code?(d.details[code]||[]):[];
+  const cur=d.synthese.find(x=>x.code===code);
+  openModal(`
+    <div class="flex justify-between items-center mb-3"><h3 class="text-lg font-bold">🔎 Contrôles — exercice ${d.annee}</h3><button class="btn btn-outline btn-sm" onclick="closeModal()">Fermer</button></div>
+    <div class="grid gap-2 mb-4">${d.synthese.map(x=>`
+      <button class="flex justify-between items-center text-left border rounded-lg px-3 py-2 ${x.code===code?'border-indigo-500 bg-indigo-50':'hover:bg-gray-50'}" onclick="comptaControlesRender('${x.code}')">
+        <span>${x.nb?'⚠️':'✅'} ${escapeHtml(x.titre)}</span>
+        <span class="flex items-center gap-2">${+x.montant?`<span class="text-xs text-gray-500">${money(x.montant)}</span>`:''}<span class="text-xs px-2 py-0.5 rounded-full ${x.nb?couleur[x.gravite]:'bg-emerald-100 text-emerald-700'}">${x.nb}</span></span>
+      </button>`).join('')}</div>
+    ${code?`<div class="font-semibold mb-2">${escapeHtml(cur.titre)} — ${cur.nb} cas${lignes.length<cur.nb?` (${lignes.length} affichés)`:''}</div>
+    <div class="card overflow-auto" style="max-height:40vh"><table><thead><tr><th>Réf.</th><th>Date</th><th>Libellé</th><th class="text-right">Montant</th></tr></thead>
+    <tbody>${lignes.map(l=>`<tr><td class="font-semibold">${escapeHtml(l.ref||'')}</td><td>${l.date?fmtDate(l.date):'—'}</td><td>${escapeHtml(l.libelle||'')}</td><td class="text-right">${+l.montant?money(l.montant):''}</td></tr>`).join('')||'<tr><td colspan="4" class="text-gray-400 p-4 text-center">Aucun cas.</td></tr>'}</tbody></table></div>`:'<div class="text-sm text-gray-500">Cliquez sur un contrôle pour voir le détail. Les contrôles « bloquants » doivent être à 0 avant la clôture.</div>'}`);
 }
 
 /* ---------- Grand livre ---------- */
