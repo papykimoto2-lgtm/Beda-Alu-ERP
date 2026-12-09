@@ -2213,11 +2213,20 @@ function dashOngletAlertes(){
 
 /* ============================== CLIENTS ============================== */
 async function renderClients(el){
-  const [{data,error},{data:cats}]=await Promise.all([
-    sb.from('clients').select('*').order('created_at',{ascending:false}),
-    sb.from('client_categories').select('nom').order('nom')
+  const [{data,error},{data:cats},{data:pjs}]=await Promise.all([
+    lireToutesLesPages(sb.from('clients').select('*').order('created_at',{ascending:false}).order('id')),
+    sb.from('client_categories').select('nom').order('nom'),
+    lireToutesLesPages(sb.from('projets').select('id,client_id,n_facture,libelle').order('id'))
   ]);
+  const {data:cmdsCA}=await lireToutesLesPages(sb.from('commandes_chantier').select('n_facture,montant').order('id'));
   if(error) throw error;
+  const nbCh={}; (pjs||[]).forEach(x=>{ if(x.client_id) nbCh[x.client_id]=(nbCh[x.client_id]||0)+1; });
+  // CA par client : aucune facture / vente comptabilisée dans l'ERP → CA = montant des commandes chantier (par n° de facture) des chantiers du client.
+  // Une facture partagée par plusieurs clients est répartie à parts égales ; commande portant plusieurs n° : montant compté une seule fois (1er n°), comme « Factures des chantiers ».
+  const cliParCle={}; (pjs||[]).forEach(x=>{ if(!x.client_id) return; const k=facturesCles(chantierNumFacture(x))[0]; if(k) (cliParCle[k]=cliParCle[k]||new Set()).add(x.client_id); });
+  const caCle={}; (cmdsCA||[]).forEach(cm=>{ const k=facturesCles(cm.n_facture)[0]; if(k) caCle[k]=(caCle[k]||0)+(+cm.montant||0); });
+  const caCli={}; Object.entries(caCle).forEach(([k,m])=>{ const S=cliParCle[k]; if(!S) return; S.forEach(id=>{ caCli[id]=(caCli[id]||0)+m/S.size; }); });
+  data.forEach(c=>{ c._nbCh=nbCh[c.id]||0; c._ca=Math.round(caCli[c.id]||0); });
   window._clientsListCache=data;
   const catOptions=(cats||[]).map(c=>`<option value="${escapeHtml(c.nom)}">${escapeHtml(c.nom)}</option>`).join('');
   el.innerHTML=`
@@ -2230,6 +2239,9 @@ async function renderClients(el){
         <div class="sm:col-span-2">${fieldWrap('🔎',`<input id="clFilterQ" placeholder="Rechercher : nom, entreprise, téléphone, email…" oninput="filterClientsTable()">`)}</div>
         ${fieldWrap('🏷️',`<select id="clFilterCat" onchange="filterClientsTable()"><option value="">Toutes catégories</option>${catOptions}</select>`)}
         ${fieldWrap('🏙️',`<input id="clFilterVille" placeholder="Ville / commune" oninput="filterClientsTable()">`)}
+        ${fieldWrap('💰',`<select id="clFilterCA" onchange="filterClientsTable()"><option value="">Tout chiffre d'affaires</option><option value="avec">Avec CA</option><option value="sans">Sans CA</option><option value="0-1">Moins de 1 M</option><option value="1-5">1 à 5 M</option><option value="5-20">5 à 20 M</option><option value="20+">Plus de 20 M</option></select>`)}
+        ${fieldWrap('🏗️',`<select id="clFilterNb" onchange="filterClientsTable()"><option value="">Tout nombre de chantiers</option><option value="0">Aucun chantier</option><option value="1">1 chantier</option><option value="2-3">2 à 3 chantiers</option><option value="4+">4 chantiers et plus</option></select>`)}
+        ${fieldWrap('↕️',`<select id="clSort" onchange="filterClientsTable()"><option value="">Tri : plus récents</option><option value="ca">Chiffre d'affaires ↓</option><option value="nb">Nombre de chantiers ↓</option><option value="nom">Nom A → Z</option></select>`)}
       </div>
       ${listViewToggleHtml('clients','filterClientsTable')}
     </div>
@@ -2255,15 +2267,19 @@ function filterClientsTable(garderPage){
   const q=(document.getElementById('clFilterQ')?.value||'').trim().toLowerCase();
   const cat=document.getElementById('clFilterCat')?.value||'';
   const ville=(document.getElementById('clFilterVille')?.value||'').trim().toLowerCase();
+  const fca=document.getElementById('clFilterCA')?.value||'', fnb=document.getElementById('clFilterNb')?.value||'', tri=document.getElementById('clSort')?.value||'';
   const filtered=data.filter(c=>{
     if(cat && c.categorie!==cat) return false;
     if(ville && !(c.commune||'').toLowerCase().includes(ville)) return false;
+    if(fca){ const m=(c._ca||0)/1e6; if(fca==='avec'&&!(c._ca>0)) return false; if(fca==='sans'&&c._ca>0) return false; if(fca==='0-1'&&!(c._ca>0&&m<1)) return false; if(fca==='1-5'&&!(m>=1&&m<5)) return false; if(fca==='5-20'&&!(m>=5&&m<20)) return false; if(fca==='20+'&&!(m>=20)) return false; }
+    if(fnb){ const n=c._nbCh||0; if(fnb==='0'&&n!==0) return false; if(fnb==='1'&&n!==1) return false; if(fnb==='2-3'&&(n<2||n>3)) return false; if(fnb==='4+'&&n<4) return false; }
     if(q){
       const hay=[c.code,c.nom,c.prenoms,c.entreprise,c.telephone,c.email].filter(Boolean).join(' ').toLowerCase();
       if(!hay.includes(q)) return false;
     }
     return true;
   });
+  if(tri==='ca') filtered.sort((a,b)=>(b._ca||0)-(a._ca||0)); else if(tri==='nb') filtered.sort((a,b)=>(b._nbCh||0)-(a._nbCh||0)||(b._ca||0)-(a._ca||0)); else if(tri==='nom') filtered.sort((a,b)=>String(a.nom||'').localeCompare(String(b.nom||''),'fr'));
   const host=document.getElementById('clientsList'); if(!host) return;
   const nbP=Math.max(1,Math.ceil(filtered.length/CL_PAGE)); window._clPage=Math.min(Math.max(0,window._clPage||0),nbP-1);
   const vis=filtered.slice(window._clPage*CL_PAGE,(window._clPage+1)*CL_PAGE);
@@ -2282,22 +2298,24 @@ function filterClientsTable(garderPage){
     host.innerHTML=filtered.length?`<div class="entity-grid">${vis.map(c=>entityCardHtml({
       icon:'👤',title:`<a href="#" class="hover:underline" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">${escapeHtml([c.civilite,c.nom,c.prenoms].filter(Boolean).join(' '))}</a>`,
       subtitle:escapeHtml(c.entreprise||c.code),
-      lines:[escapeHtml(c.telephone||'—'),escapeHtml(c.email||'—'),escapeHtml(c.commune||'—'),c.categorie?`<span class="badge bg-gray-100 text-gray-600">${escapeHtml(c.categorie)}</span>`:''],
+      lines:[escapeHtml(c.telephone||'—'),escapeHtml(c.email||'—'),escapeHtml(c.commune||'—'),`🏗️ ${c._nbCh||0} chantier(s) · CA ${c._ca?money(c._ca):'—'}`,c.categorie?`<span class="badge bg-gray-100 text-gray-600">${escapeHtml(c.categorie)}</span>`:''],
       actionsHtml:actionsHtml(c)
     })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucun client.</div>';
   } else {
     host.innerHTML=`<div class="card tbl-scroll">
-      <table><thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Email</th><th>Ville</th><th>Catégorie</th><th></th></tr></thead>
+      <table><thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Email</th><th>Ville</th><th>Catégorie</th><th class="text-center">Chantiers</th><th class="text-right">CA</th><th></th></tr></thead>
       <tbody>${vis.map(c=>`<tr>
         <td class="font-semibold">${escapeHtml(c.code)}</td>
         <td><a href="#" class="font-medium hover:underline" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">${escapeHtml([c.civilite,c.nom,c.prenoms].filter(Boolean).join(' '))}</a>${c.entreprise?`<div class="text-xs text-gray-400">${escapeHtml(c.entreprise)}</div>`:''}</td>
         <td>${escapeHtml(c.telephone||'—')}</td><td>${escapeHtml(c.email||'—')}</td><td>${escapeHtml(c.commune||'—')}</td>
         <td>${escapeHtml(c.categorie||'—')}</td>
+        <td class="text-center">${c._nbCh?`<a href="#" class="pill" title="Voir les chantiers de ce client" onclick="voirChantiersClient('${c.id}');return false;">🏗️ ${c._nbCh}</a>`:'<span class="text-gray-300">0</span>'}</td>
+        <td class="text-right font-semibold">${c._ca?money(c._ca):'<span class="text-gray-300">—</span>'}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(c)}</td>
-      </tr>`).join('')||'<tr><td colspan="7" class="text-gray-400 p-4">Aucun client.</td></tr>'}</tbody></table>
+      </tr>`).join('')||'<tr><td colspan="9" class="text-gray-400 p-4">Aucun client.</td></tr>'}</tbody></table>
     </div>${pager}`;
   }
-  const countEl=document.getElementById('clientsCount'); if(countEl) countEl.textContent=`${filtered.length} client(s)`+(filtered.length!==data.length?` sur ${data.length}`:'');
+  const countEl=document.getElementById('clientsCount'); if(countEl) countEl.textContent=`${filtered.length} client(s)`+(filtered.length!==data.length?` sur ${data.length}`:'')+` · CA ${money(filtered.reduce((t,c)=>t+(c._ca||0),0))} · ${filtered.reduce((t,c)=>t+(c._nbCh||0),0)} chantier(s)`;
 }
 /* Chantiers d'un client : chaque chantier (projets.client_id) est identifié par son n° de facture,
    repris de la fiche de suivi importée (libellé « Fiche N27484 - date »). */
