@@ -2237,6 +2237,17 @@ async function renderClients(el){
   filterClientsTable();
 }
 const CL_PAGE=50;
+// Pagination générique des listes : listePage(clé,tableau) → {vis,pager}; listePageGo(clé,±1,fnRender)
+window._lpg={};
+function listePage(cle,arr,n=50){
+  const nbP=Math.max(1,Math.ceil(arr.length/n)); const p=Math.min(Math.max(0,window._lpg[cle]||0),nbP-1); window._lpg[cle]=p;
+  const pager=nbP>1?`<div class="flex items-center justify-center gap-3 mt-3 text-sm"><button class="btn btn-outline btn-sm" ${p<=0?'disabled':''} onclick="listePageGo('${cle}',-1)">← Précédent</button><span>Page ${p+1} / ${nbP}</span><button class="btn btn-outline btn-sm" ${p>=nbP-1?'disabled':''} onclick="listePageGo('${cle}',1)">Suivant →</button></div>`:'';
+  return {vis:arr.slice(p*n,(p+1)*n),pager};
+}
+const LISTE_RENDER={};
+function listePageGo(cle,d){ window._lpg[cle]=(window._lpg[cle]||0)+d; LISTE_RENDER[cle](); document.getElementById(LISTE_RENDER[cle].host)?.scrollIntoView({block:'start'}); }
+function listeFiltreInit(cle){ window._lpg[cle]=0; }
+async function lireToutesLesPages(q){ const L=[]; for(let o=0;;o+=1000){ const {data,error}=await q.range(o,o+999); if(error) return {data:null,error}; L.push(...data); if(data.length<1000) break; } return {data:L,error:null}; }
 function clientsPage(d){ window._clPage=(window._clPage||0)+d; filterClientsTable(true); document.getElementById('clientsList')?.scrollIntoView({block:'start'}); }
 function filterClientsTable(garderPage){
   if(garderPage!==true) window._clPage=0;   // tout changement de filtre ou de vue revient à la page 1
@@ -2751,22 +2762,28 @@ async function deleteClientCategory(id){
 /* ============================== PROSPECTS ============================== */
 const STATUT_PROSPECT={nouveau:{label:'Nouveau',color:'bg-blue-50 text-blue-700'},contacte:{label:'Contacté',color:'bg-amber-50 text-amber-700'},qualifie:{label:'Qualifié',color:'bg-purple-50 text-purple-700'},gagne:{label:'Gagné',color:'bg-emerald-50 text-emerald-700'},perdu:{label:'Perdu',color:'bg-gray-100 text-gray-500'}};
 async function renderProspects(el){
-  const {data,error}=await sb.from('prospects').select('*').order('created_at',{ascending:false});
+  const {data,error}=await lireToutesLesPages(sb.from('prospects').select('*').order('created_at',{ascending:false}).order('id'));
   if(error) throw error;
   window._prospectsCache=data;
   el.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
-      <div class="text-sm text-gray-500">${data.length} prospect(s)</div>
+      <div class="text-sm text-gray-500" id="prospectsCount">${data.length} prospect(s)</div>
       <div class="flex items-center gap-2">
         ${listViewToggleHtml('prospects','renderProspectsBody')}
         <button class="btn btn-primary" onclick="window._editId=null;showPage('prospects-add')">+ Ajouter un prospect</button>
       </div>
     </div>
+    <div class="card mb-3">${fieldWrap('🔎',`<input id="prsFilterQ" placeholder="Rechercher : nom, entreprise, téléphone, email…" oninput="renderProspectsBody()">`)}</div>
     <div id="prospectsList"></div>`;
   renderProspectsBody();
 }
-function renderProspectsBody(){
-  const data=window._prospectsCache||[];
+function renderProspectsBody(garder){
+  if(garder!==true) listeFiltreInit('prs');
+  const all=window._prospectsCache||[];
+  const q=idnNorm(document.getElementById('prsFilterQ')?.value||'');
+  const data=q?all.filter(p=>idnNorm([p.code,p.nom,p.prenoms,p.entreprise,p.telephone,p.email].filter(Boolean).join(' ')).includes(q)):all;
+  const {vis,pager}=listePage('prs',data);
+  const cEl=document.getElementById('prospectsCount'); if(cEl) cEl.textContent=`${data.length} prospect(s)`+(data.length!==all.length?` sur ${all.length}`:'');
   const host=document.getElementById('prospectsList'); if(!host) return;
   const actionsHtml=p=>`<div class="dropdown">
       <button class="btn-icon-menu" onclick="toggleRowMenu(event)">⚙</button>
@@ -2776,25 +2793,26 @@ function renderProspectsBody(){
       </div>
     </div>`;
   if(getListView('prospects')==='grille'){
-    host.innerHTML=data.length?`<div class="entity-grid">${data.map(p=>entityCardHtml({
+    host.innerHTML=data.length?`<div class="entity-grid">${vis.map(p=>entityCardHtml({
       icon:'🎯',title:escapeHtml([p.civilite,p.nom,p.prenoms].filter(Boolean).join(' ')),
       subtitle:escapeHtml(p.entreprise||p.code),
       badge:badge(STATUT_PROSPECT,p.statut),
       lines:[escapeHtml(p.telephone||'—'),escapeHtml(p.email||'—')],
       actionsHtml:actionsHtml(p)
-    })).join('')}</div>`:'<div class="card text-center text-gray-400 p-8">Aucun prospect.</div>';
+    })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucun prospect.</div>';
   } else {
-    host.innerHTML=`<div class="card overflow-x-auto">
+    host.innerHTML=`<div class="card tbl-scroll">
       <table><thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Email</th><th>Statut</th><th></th></tr></thead>
-      <tbody>${data.map(p=>`<tr>
+      <tbody>${vis.map(p=>`<tr>
         <td class="font-semibold">${escapeHtml(p.code)}</td>
         <td>${escapeHtml([p.civilite,p.nom,p.prenoms].filter(Boolean).join(' '))}${p.entreprise?`<div class="text-xs text-gray-400">${escapeHtml(p.entreprise)}</div>`:''}</td>
         <td>${escapeHtml(p.telephone||'—')}</td><td>${escapeHtml(p.email||'—')}</td><td>${badge(STATUT_PROSPECT,p.statut)}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(p)}</td>
       </tr>`).join('')||'<tr><td colspan="6" class="text-gray-400 p-4">Aucun prospect.</td></tr>'}</tbody></table>
-    </div>`;
+    </div>${pager}`;
   }
 }
+LISTE_RENDER.prs=()=>renderProspectsBody(true); LISTE_RENDER.prs.host='prospectsList';
 async function renderProspectForm(el){
   let p={};
   if(window._editId){ const {data}=await sb.from('prospects').select('*').eq('id',window._editId).single(); p=data||{}; }
@@ -3222,7 +3240,7 @@ async function detailFactureChantier(cle){
     </div>`);
 }
 async function renderFournisseurs(el){
-  const {data,error}=await sb.from('fournisseurs').select('*').order('created_at',{ascending:false});
+  const {data,error}=await lireToutesLesPages(sb.from('fournisseurs').select('*').order('created_at',{ascending:false}).order('id'));
   if(error) throw error;
   window._fournisseursListCache=data;
   const catOptions=['Matériaux','Vitrage','Quincaillerie','Transport','Autre'].map(c=>`<option value="${c}">${c}</option>`).join('');
@@ -3241,7 +3259,8 @@ async function renderFournisseurs(el){
     <div id="fournisseursList"></div>`;
   filterFournisseursTable();
 }
-function filterFournisseursTable(){
+function filterFournisseursTable(garder){
+  if(garder!==true) listeFiltreInit('fo');
   const data=window._fournisseursListCache||[];
   const q=(document.getElementById('foFilterQ')?.value||'').trim().toLowerCase();
   const cat=document.getElementById('foFilterCat')?.value||'';
@@ -3254,6 +3273,7 @@ function filterFournisseursTable(){
     return true;
   });
   const host=document.getElementById('fournisseursList'); if(!host) return;
+  const {vis,pager}=listePage('fo',filtered);
   const actionsHtml=f=>`<div class="dropdown">
       <button class="btn-icon-menu" onclick="toggleRowMenu(event)">⚙</button>
       <div class="dropdown-menu hidden">
@@ -3263,23 +3283,24 @@ function filterFournisseursTable(){
       </div>
     </div>`;
   if(getListView('fournisseurs')==='grille'){
-    host.innerHTML=filtered.length?`<div class="entity-grid">${filtered.map(f=>entityCardHtml({
+    host.innerHTML=filtered.length?`<div class="entity-grid">${vis.map(f=>entityCardHtml({
       icon:'🏭',title:escapeHtml(f.nom),subtitle:escapeHtml(f.code),
       lines:[escapeHtml(f.contact_principal||'—'),escapeHtml(f.telephone||'—'),f.categorie?`<span class="badge bg-gray-100 text-gray-600">${escapeHtml(f.categorie)}</span>`:''],
       actionsHtml:actionsHtml(f)
-    })).join('')}</div>`:'<div class="card text-center text-gray-400 p-8">Aucun fournisseur.</div>';
+    })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucun fournisseur.</div>';
   } else {
-    host.innerHTML=`<div class="card overflow-x-auto">
+    host.innerHTML=`<div class="card tbl-scroll">
       <table><thead><tr><th>Code</th><th>Nom</th><th>Contact</th><th>Téléphone</th><th>Catégorie</th><th></th></tr></thead>
-      <tbody>${filtered.map(f=>`<tr>
+      <tbody>${vis.map(f=>`<tr>
         <td class="font-semibold">${escapeHtml(f.code)}</td><td>${escapeHtml(f.nom)}</td>
         <td>${escapeHtml(f.contact_principal||'—')}</td><td>${escapeHtml(f.telephone||'—')}</td><td>${escapeHtml(f.categorie||'—')}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(f)}</td>
       </tr>`).join('')||'<tr><td colspan="6" class="text-gray-400 p-4">Aucun fournisseur.</td></tr>'}</tbody></table>
-    </div>`;
+    </div>${pager}`;
   }
   const countEl=document.getElementById('fournisseursCount'); if(countEl) countEl.textContent=`${filtered.length} fournisseur(s)`+(filtered.length!==data.length?` sur ${data.length}`:'');
 }
+LISTE_RENDER.fo=()=>filterFournisseursTable(true); LISTE_RENDER.fo.host='fournisseursList';
 async function printFournisseurFiche(id){
   const {data:f,error}=await sb.from('fournisseurs').select('*').eq('id',id).single();
   if(error){ toast(error.message,'error'); return; }
@@ -9901,9 +9922,9 @@ async function onDevisPipelineDrop(e,statut){
   await deplacerDevisPipeline(id,statut);
 }
 async function renderDevis(el,filterStatut){
-  let q=sb.from('devis').select('*, clients(nom,prenoms), projets(libelle)').eq('is_current',true).order('created_at',{ascending:false});
+  let q=sb.from('devis').select('*, clients(nom,prenoms), projets(libelle)').eq('is_current',true).order('created_at',{ascending:false}).order('id');
   if(filterStatut) q=q.eq('statut',filterStatut);
-  const {data,error}=await q;
+  const {data,error}=await lireToutesLesPages(q);
   if(error) throw error;
   refreshDevisBadges();
   window._devisListCache=data;
@@ -9911,17 +9932,23 @@ async function renderDevis(el,filterStatut){
   const fl=filterStatut?filterLabels[filterStatut]:null;
   el.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
-      <div class="text-sm text-gray-500">${fl?`<span class="font-bold ${fl.color}">${fl.text}</span> — `:''}${data.length} devis</div>
+      <div class="text-sm text-gray-500">${fl?`<span class="font-bold ${fl.color}">${fl.text}</span> — `:''}<span id="devisCount">${data.length} devis</span></div>
       <div class="flex items-center gap-2">
         ${listViewToggleHtml('devis','renderDevisBody')}
         <button class="btn btn-primary" onclick="window._editId=null;showPage('devis-add')">+ Ajouter un devis</button>
       </div>
     </div>
+    <div class="card mb-3">${fieldWrap('🔎',`<input id="dvFilterQ" placeholder="Rechercher : code, client, chantier…" oninput="renderDevisBody()">`)}</div>
     <div id="devisList"></div>`;
   renderDevisBody();
 }
-function renderDevisBody(){
-  const data=window._devisListCache||[];
+function renderDevisBody(garder){
+  if(garder!==true) listeFiltreInit('dv');
+  const all=window._devisListCache||[];
+  const q=idnNorm(document.getElementById('dvFilterQ')?.value||'');
+  const data=q?all.filter(d=>idnNorm([d.code,d.clients?.nom,d.clients?.prenoms,d.projets?.libelle].filter(Boolean).join(' ')).includes(q)):all;
+  const {vis,pager}=listePage('dv',data);
+  const cEl=document.getElementById('devisCount'); if(cEl) cEl.textContent=`${data.length} devis`+(data.length!==all.length?` sur ${all.length}`:'');
   const host=document.getElementById('devisList'); if(!host) return;
   const actionsHtml=d=>`<div class="dropdown">
       <button class="btn-icon-menu" onclick="toggleRowMenu(event)">⚙</button>
@@ -9936,26 +9963,27 @@ function renderDevisBody(){
       </div>
     </div>`;
   if(getListView('devis')==='grille'){
-    host.innerHTML=data.length?`<div class="entity-grid">${data.map(d=>entityCardHtml({
+    host.innerHTML=data.length?`<div class="entity-grid">${vis.map(d=>entityCardHtml({
       icon:'📄',title:`<button class="text-indigo-600 hover:underline text-left" onclick="window._editId='${d.id}';showPage('devis-view')">${escapeHtml(d.code)}</button>`,
       subtitle:escapeHtml(d.clients?[d.clients.nom,d.clients.prenoms].filter(Boolean).join(' '):'—'),
       badge:badge(STATUT_DEVIS,d.statut),
       lines:[escapeHtml(d.projets?.libelle||'—'),fmtDate(d.date_creation),`<b class="text-sm" style="color:var(--accent)">${money(d.total)}</b>`],
       actionsHtml:actionsHtml(d)
-    })).join('')}</div>`:'<div class="card text-center text-gray-400 p-8">Aucun devis.</div>';
+    })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucun devis.</div>';
   } else {
-    host.innerHTML=`<div class="card overflow-x-auto">
+    host.innerHTML=`<div class="card tbl-scroll">
       <table><thead><tr><th>Code</th><th>Client</th><th>Chantier</th><th>Date</th><th class="text-right">Total</th><th>Statut</th><th></th></tr></thead>
-      <tbody>${data.map(d=>`<tr>
+      <tbody>${vis.map(d=>`<tr>
         <td class="font-semibold"><button class="text-indigo-600 hover:underline" onclick="window._editId='${d.id}';showPage('devis-view')">${escapeHtml(d.code)}</button></td>
         <td>${escapeHtml(d.clients?[d.clients.nom,d.clients.prenoms].filter(Boolean).join(' '):'—')}</td>
         <td>${escapeHtml(d.projets?.libelle||'—')}</td><td>${fmtDate(d.date_creation)}</td>
         <td class="text-right">${money(d.total)}</td><td>${badge(STATUT_DEVIS,d.statut)}</td>
         <td class="text-right whitespace-nowrap">${actionsHtml(d)}</td>
       </tr>`).join('')||'<tr><td colspan="7" class="text-gray-400 p-4">Aucun devis.</td></tr>'}</tbody></table>
-    </div>`;
+    </div>${pager}`;
   }
 }
+LISTE_RENDER.dv=()=>renderDevisBody(true); LISTE_RENDER.dv.host='devisList';
 
 async function refreshDevisBadges(){
   const {data,error}=await sb.from('devis').select('statut').eq('is_current',true);
@@ -10821,34 +10849,40 @@ async function certifierFacturefne(devis,client){
 
 /* ============================== FACTURES ============================== */
 async function renderFactures(el){
-  const {data,error}=await sb.from('factures').select('*, clients(nom,prenoms), devis(code)').order('created_at',{ascending:false});
+  const {data,error}=await lireToutesLesPages(sb.from('factures').select('*, clients(nom,prenoms), devis(code)').order('created_at',{ascending:false}).order('id'));
   if(error) throw error;
   window._facturesListCache=data;
   el.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
-      <div class="text-sm text-gray-500">${data.length} facture(s)</div>
+      <div class="text-sm text-gray-500" id="facturesCount">${data.length} facture(s)</div>
       ${listViewToggleHtml('factures','renderFacturesBody')}
     </div>
+    <div class="card mb-3">${fieldWrap('🔎',`<input id="faFilterQ" placeholder="Rechercher : code, devis, client…" oninput="renderFacturesBody()">`)}</div>
     <div id="facturesList"></div>`;
   renderFacturesBody();
 }
-function renderFacturesBody(){
-  const data=window._facturesListCache||[];
+function renderFacturesBody(garder){
+  if(garder!==true) listeFiltreInit('fa');
+  const all=window._facturesListCache||[];
+  const q=idnNorm(document.getElementById('faFilterQ')?.value||'');
+  const data=q?all.filter(f=>idnNorm([f.code,f.devis?.code,f.clients?.nom,f.clients?.prenoms].filter(Boolean).join(' ')).includes(q)):all;
+  const {vis,pager}=listePage('fa',data);
+  const cEl=document.getElementById('facturesCount'); if(cEl) cEl.textContent=`${data.length} facture(s)`+(data.length!==all.length?` sur ${all.length}`:'');
   const host=document.getElementById('facturesList'); if(!host) return;
   const typeHtml=f=>f.type_facture==='fne'?`<span class="badge ${f.fne_statut==='certifiee'?'bg-emerald-50 text-emerald-700':'bg-amber-50 text-amber-700'}">FNE${f.fne_reference?' · '+escapeHtml(f.fne_reference):''}</span>`:'<span class="badge bg-gray-100 text-gray-600">Simple</span>';
   const statutSelect=f=>`<select onchange="updateFactureStatut('${f.id}',this.value)" class="text-xs">${Object.entries(STATUT_FACTURE).map(([k,v])=>`<option value="${k}" ${k===f.statut?'selected':''}>${v.label}</option>`).join('')}</select>`;
   if(getListView('factures')==='grille'){
-    host.innerHTML=data.length?`<div class="entity-grid">${data.map(f=>entityCardHtml({
+    host.innerHTML=data.length?`<div class="entity-grid">${vis.map(f=>entityCardHtml({
       icon:'🧾',title:`<button class="text-indigo-600 hover:underline text-left" onclick="window._editId='${f.id}';showPage('facture-view')">${escapeHtml(f.code)}</button>`,
       subtitle:escapeHtml(f.clients?[f.clients.nom,f.clients.prenoms].filter(Boolean).join(' '):'—'),
       badge:badge(STATUT_FACTURE,f.statut),
       lines:[escapeHtml(f.devis?.code||'—'),fmtDate(f.date_facture),`<b class="text-sm" style="color:var(--accent)">${money(f.total)}</b>`,typeHtml(f),statutSelect(f)],
       actionsHtml:`<button class="btn-icon-menu" onclick="printFacture('${f.id}')" title="Imprimer">🖨</button>`
-    })).join('')}</div>`:'<div class="card text-center text-gray-400 p-8">Aucune facture.</div>';
+    })).join('')}</div>${pager}`:'<div class="card text-center text-gray-400 p-8">Aucune facture.</div>';
   } else {
-    host.innerHTML=`<div class="card overflow-x-auto">
+    host.innerHTML=`<div class="card tbl-scroll">
       <table><thead><tr><th>Code</th><th>Devis</th><th>Client</th><th>Date</th><th class="text-right">Total</th><th>Type</th><th>Statut</th><th></th></tr></thead>
-      <tbody>${data.map(f=>`<tr>
+      <tbody>${vis.map(f=>`<tr>
         <td class="font-semibold"><button class="text-indigo-600 hover:underline" onclick="window._editId='${f.id}';showPage('facture-view')">${escapeHtml(f.code)}</button></td><td>${escapeHtml(f.devis?.code||'—')}</td>
         <td>${escapeHtml(f.clients?[f.clients.nom,f.clients.prenoms].filter(Boolean).join(' '):'—')}</td>
         <td>${fmtDate(f.date_facture)}</td><td class="text-right">${money(f.total)}</td>
@@ -10859,9 +10893,10 @@ function renderFacturesBody(){
           ${statutSelect(f)}
         </td>
       </tr>`).join('')||'<tr><td colspan="8" class="text-gray-400 p-4">Aucune facture.</td></tr>'}</tbody></table>
-    </div>`;
+    </div>${pager}`;
   }
 }
+LISTE_RENDER.fa=()=>renderFacturesBody(true); LISTE_RENDER.fa.host='facturesList';
 async function updateFactureStatut(id,statut){
   if(statut==='annulee' && !confirm("Annuler la facture ? L'écriture de vente sera contre-passée automatiquement (les encaissements déjà reçus restent à rembourser ou à réaffecter).")){ showPage('factures'); return; }
   const {error}=await sb.from('factures').update({statut}).eq('id',id);
