@@ -245,84 +245,47 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
       <div class="text-white text-lg font-black" id="sidebarBrand">Alu<span style="color:#a78bfa">Expert</span></div>
       <button onclick="closeSidebar()" class="md:hidden text-slate-400 text-2xl leading-none">×</button>
     </div>
+    <div class="px-3 pb-2"><button type="button" onclick="paletteOuvrir()" class="w-full text-left text-xs rounded-lg px-3 py-2" style="background:rgba(255,255,255,.08);color:#94a3b8" title="Aller directement à une page">🔎 Aller à… <span style="float:right;opacity:.7">Ctrl+K</span></button></div>
     <nav class="flex-1 px-3 pb-4 overflow-y-auto text-sm" id="sidebarNav">
       <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="dashboard">🏠 <span>Accueil</span></button>
       <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="carte">🗺️ <span>Carte</span></button>
       <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="validations">✅ <span>Validations</span> <span class="badge-validations dash-tab-badge hidden">0</span></button>
 
-
-      <div class="sidebar-group-title">1 · Catalogue & référentiels</div>
-      <button class="nav-parent" data-toggle="produits-g">🏠 <span>Produits</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="produits-g">
-        <button class="nav-child" data-page="produits-add">→ Ajouter un produit</button>
-        <button class="nav-child" data-page="produits-config" onclick="window._configEditId=null">→ Configurateur d'ouvrage</button>
-        <button class="nav-child" data-page="produits">→ Liste des produits</button>
-      </div>
-      <button class="nav-parent" data-toggle="composants-g">🏠 <span>Composants</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="composants-g">
-        <button class="nav-child" data-page="composants-add">→ Ajouter un composant</button>
-        <button class="nav-child" data-page="composants">→ Catalogue composants & consommables</button>
-        <button class="nav-child" data-page="referentiels">→ Familles & unités</button>
-      </div>
-
-      <div class="sidebar-group-title">2 · Prospection & clients</div>
-      <button class="nav-parent" data-toggle="prospects-g">🏠 <span>Prospects</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="prospects-g">
-        <button class="nav-child" data-page="prospects-add">→ Ajouter un prospect</button>
-        <button class="nav-child" data-page="prospects">→ Liste des prospects</button>
-      </div>
-      <button class="nav-parent" data-toggle="clients-g">🏠 <span>Clients</span><span class="chev">▸</span></button>
+      <div class="sidebar-group-title">Vente</div>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="prospects" data-module="Prospects">🎯 <span>Prospects</span></button>
+      <button class="nav-parent" data-toggle="clients-g">👥 <span>Clients</span><span class="chev">▸</span></button>
       <div class="sidebar-children" data-children="clients-g">
-        <button class="nav-child" data-page="clients-add">→ Ajouter un client</button>
         <button class="nav-child" data-page="clients">→ Liste des clients</button>
         <button class="nav-child" data-page="clients-categories">→ Catégorie clients</button>
       </div>
-
-      <div class="sidebar-group-title">3 · Offre commerciale</div>
-      <button class="nav-parent" data-toggle="devis-g">🏠 <span>Devis</span><span class="chev">▸</span></button>
+      <button class="nav-parent" data-toggle="devis-g">📝 <span>Devis</span><span class="chev">▸</span></button>
       <div class="sidebar-children" data-children="devis-g">
-        <button class="nav-child" data-page="devis-add">→ Ajouter un Devis</button>
         <button class="nav-child" data-page="devis-pipeline">→ Pipeline (Kanban)</button>
         <button class="nav-child" data-page="devis">→ Tout afficher <span class="nav-badge nav-badge-gray" id="badgeDevisTotal">0</span></button>
-        <button class="nav-child" data-page="devis-attente">→ Devis en attente <span class="nav-badge nav-badge-blue" id="badgeDevisAttente">0</span></button>
-        <button class="nav-child" data-page="devis-cours">→ Devis en cours <span class="nav-badge nav-badge-amber" id="badgeDevisCours">0</span></button>
-        <button class="nav-child" data-page="devis-annules">→ Devis annulés <span class="nav-badge nav-badge-red" id="badgeDevisAnnules">0</span></button>
         <button class="nav-child" data-page="devis-categories">→ Catégorie</button>
       </div>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="factures" data-module="Factures">🧾 <span>Factures</span></button>
+      <button class="nav-parent" data-toggle="comptoir-g">🏪 <span>Vente au comptoir</span><span class="chev">▸</span></button>
+      <div class="sidebar-children" data-children="comptoir-g">
+        <button class="nav-child" data-page="comptoir">→ 🛒 Nouvelle vente</button>
+        <button class="nav-child" data-page="comptoir-ventes">→ Historique des ventes</button>
+        <button class="nav-child" data-page="comptoir-z">→ Ticket Z (clôture PDV)</button>
+        <button class="nav-child" data-page="comptoir-rapport">→ État périodique (PDV & caisse)</button>
+      </div>
 
-      <div class="sidebar-group-title">4 · Chantiers</div>
-      <button class="nav-parent" data-toggle="projets-g">🏠 <span>Chantier(s)</span><span class="chev">▸</span></button>
+      <div class="sidebar-group-title">Chantiers</div>
+      <button class="nav-parent" data-toggle="projets-g">🏗️ <span>Chantiers</span><span class="chev">▸</span></button>
       <div class="sidebar-children" data-children="projets-g">
-        <button class="nav-child" data-page="projets-add">→ Ajouter un Chantier</button>
         <button class="nav-child" data-page="projets">→ Tout afficher <span class="nav-badge nav-badge-gray" id="badgeProjTotal">0</span></button>
-        <button class="nav-child" data-page="projets-attente">→ Chantier en attente <span class="nav-badge nav-badge-purple" id="badgeProjAttente">0</span></button>
-        <button class="nav-child" data-page="projets-mesure">→ Mesure disponible <span class="nav-badge nav-badge-amber" id="badgeProjMesure">0</span></button>
-        <button class="nav-child" data-page="projets-pret">→ Prêt pour fabrication <span class="nav-badge nav-badge-amber" id="badgeProjPret">0</span></button>
-        <button class="nav-child" data-page="projets-fabrication">→ Fabrication en cours <span class="nav-badge nav-badge-blue" id="badgeProjFabrication">0</span></button>
-        <button class="nav-child" data-page="projets-installation">→ Installation en cours <span class="nav-badge nav-badge-blue" id="badgeProjInstallation">0</span></button>
-        <button class="nav-child" data-page="projets-termine">→ Chantier terminé <span class="nav-badge nav-badge-green" id="badgeProjTermine">0</span></button>
-        <button class="nav-child" data-page="projets-retard">→ Chantier en retard <span class="nav-badge nav-badge-red" id="badgeProjRetard">0</span></button>
-        <button class="nav-child" data-page="projets-annule">→ Chantier annulé <span class="nav-badge nav-badge-red" id="badgeProjAnnule">0</span></button>
         <button class="nav-child" data-page="carte-chantiers">→ 🗺️ Carte des chantiers</button>
         <button class="nav-child" data-page="etat-chantiers">→ 📊 État suivi chantier (matériel & dépenses)</button>
-        <button class="nav-child" data-page="factures-chantier">→ 🧾 Factures des chantiers</button>
       </div>
-      <button class="nav-parent" data-toggle="fiches-g">🏠 <span>Fiches d'exécution</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="fiches-g">
-        <button class="nav-child" data-page="fiches">→ Liste des fiches</button>
-      </div>
-      <button class="nav-parent" data-toggle="simulateur-g">🏠 <span>Simulateur multi-chantiers</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="simulateur-g">
-        <button class="nav-child" data-page="stock-simulateur">→ Simulateur multi-chantiers</button>
-      </div>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="fiches" data-module="FichesExecution">📋 <span>Fiches d'exécution</span></button>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="stock-simulateur" data-module="Stock">🧮 <span>Simulateur multi-chantiers</span></button>
 
-      <div class="sidebar-group-title">5 · Approvisionnement</div>
-      <button class="nav-parent" data-toggle="fournisseurs-g">🏠 <span>Fournisseurs</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="fournisseurs-g">
-        <button class="nav-child" data-page="fournisseurs-add">→ Ajouter un fournisseur</button>
-        <button class="nav-child" data-page="fournisseurs">→ Liste des fournisseurs</button>
-      </div>
-      <button class="nav-parent" data-toggle="achats-g">🏠 <span>Achats & commandes</span><span class="chev">▸</span></button>
+      <div class="sidebar-group-title">Approvisionnement & stock</div>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="fournisseurs" data-module="Fournisseurs">🚚 <span>Fournisseurs</span></button>
+      <button class="nav-parent" data-toggle="achats-g">🛒 <span>Achats & commandes</span><span class="chev">▸</span></button>
       <div class="sidebar-children" data-children="achats-g">
         <button class="nav-child" data-page="commandes-internes">→ Commandes internes</button>
         <button class="nav-child" data-page="achats-commande-edit">→ Nouvelle commande fournisseur</button>
@@ -330,9 +293,7 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
         <button class="nav-child" data-page="commandes-chantier">→ Commandes chantier (suivi)</button>
         <button class="nav-child" data-page="achats-receptions">→ Réceptions fournisseurs</button>
       </div>
-
-      <div class="sidebar-group-title">6 · Stock & dépôts</div>
-      <button class="nav-parent" data-toggle="stock-g">🏠 <span>Stock</span><span class="chev">▸</span></button>
+      <button class="nav-parent" data-toggle="stock-g">🏬 <span>Stock</span><span class="chev">▸</span></button>
       <div class="sidebar-children" data-children="stock-g">
         <button class="nav-child" data-page="stock-depots">→ Dépôts & points de vente</button>
         <button class="nav-child" data-page="stock-dashboard">→ Tableau de bord</button>
@@ -345,19 +306,8 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
         <button class="nav-child" data-page="stock-valorisation">→ Valorisation du stock</button>
       </div>
 
-      <div class="sidebar-group-title">7 · Ventes & encaissements</div>
-      <button class="nav-parent" data-toggle="factures-g">🏠 <span>Factures</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="factures-g">
-        <button class="nav-child" data-page="factures">→ Liste des factures</button>
-      </div>
-      <button class="nav-parent" data-toggle="comptoir-g">🏠 <span>Vente au comptoir</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="comptoir-g">
-        <button class="nav-child" data-page="comptoir">→ 🛒 Nouvelle vente</button>
-        <button class="nav-child" data-page="comptoir-ventes">→ Historique des ventes</button>
-        <button class="nav-child" data-page="comptoir-z">→ Ticket Z (clôture PDV)</button>
-        <button class="nav-child" data-page="comptoir-rapport">→ État périodique (PDV & caisse)</button>
-      </div>
-      <button class="nav-parent" data-toggle="caisse-g">🏠 <span>Caisse</span><span class="chev">▸</span></button>
+      <div class="sidebar-group-title">Argent</div>
+      <button class="nav-parent" data-toggle="caisse-g">💰 <span>Caisse</span><span class="chev">▸</span></button>
       <div class="sidebar-children" data-children="caisse-g">
         <button class="nav-child" data-page="caisse">→ Tableau de bord</button>
         <button class="nav-child" data-page="caisse-brouillard">→ Brouillard de caisse</button>
@@ -365,19 +315,20 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
         <button class="nav-child" data-page="caisse-validations">→ Validations (DG) <span class="badge-validations dash-tab-badge hidden">0</span></button>
         <button class="nav-child" data-page="caisse-affectations">→ Affectations & codes PIN</button>
       </div>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="comptabilite" data-module="Comptabilite">📒 <span>Comptabilité</span></button>
 
-      <div class="sidebar-group-title">8 · Comptabilité</div>
-      <button class="nav-parent" data-toggle="comptabilite-g">🏠 <span>Comptabilité</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="comptabilite-g">
-        <button class="nav-child" data-page="comptabilite">→ Comptabilité SYSCOHADA</button>
+      <div class="sidebar-group-title">Référentiels</div>
+      <button class="nav-parent" data-toggle="produits-g">📦 <span>Produits</span><span class="chev">▸</span></button>
+      <div class="sidebar-children" data-children="produits-g">
+        <button class="nav-child" data-page="produits-config" onclick="window._configEditId=null">→ Configurateur d'ouvrage</button>
+        <button class="nav-child" data-page="produits">→ Liste des produits</button>
       </div>
-
-      <div class="sidebar-group-title">9 · Vitrine (site web)</div>
-      <button class="nav-parent" data-toggle="realisations-g">🏠 <span>Réalisations</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="realisations-g">
-        <button class="nav-child" data-page="realisations-add">→ Ajouter une réalisation</button>
-        <button class="nav-child" data-page="realisations">→ Catalogue des réalisations</button>
+      <button class="nav-parent" data-toggle="composants-g">🔩 <span>Composants</span><span class="chev">▸</span></button>
+      <div class="sidebar-children" data-children="composants-g">
+        <button class="nav-child" data-page="composants">→ Catalogue composants & consommables</button>
+        <button class="nav-child" data-page="referentiels">→ Familles & unités</button>
       </div>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="realisations" data-module="Realisations">🖼️ <span>Réalisations</span></button>
 
       <div class="sidebar-group-title">Réglages</div>
       <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="parametres">⚙️ <span>Paramètres</span></button>
@@ -1715,6 +1666,32 @@ async function vcEnregistrerHierarchie(){
   toast('✅ Hiérarchie de validation enregistrée.'); showPage('validations');
 }
 
+/* Recherche rapide (Ctrl+K) : accès direct à n'importe quelle page autorisée, sans dérouler le menu */
+function paletteOuvrir(){
+  if(document.getElementById('palette')||!CURRENT_USER) return;
+  const d=document.createElement('div'); d.id='palette'; d.className='modal-overlay'; d.style.zIndex='9997'; d.style.alignItems='flex-start'; d.style.paddingTop='10vh';
+  d.innerHTML=`<div class="modal-box" style="max-width:560px;padding:14px"><input id="palQ" placeholder="Aller à… (devis, caisse, stock, validations…)" autocomplete="off" style="width:100%"><div id="palRes" class="mt-2" style="max-height:52vh;overflow:auto"></div></div>`;
+  d.onclick=e=>{ if(e.target===d) d.remove(); };
+  document.body.appendChild(d);
+  const q=d.querySelector('#palQ'), res=d.querySelector('#palRes'); let sel=0, liste=[];
+  const pages=Object.keys(PAGE_TITLES).filter(k=>!/-(edit|view)$/.test(k)&&!/^(achats-commande-edit|commande-interne-edit|stock-transfert-edit|stock-inventaire-view|devis-view|facture-view)$/.test(k)).filter(k=>!(window._rbac.loaded&&PAGE_TO_MODULE[k]&&!peutModule(PAGE_TO_MODULE[k],'voir')));
+  const dessiner=()=>{ const n=idnNorm(q.value); liste=pages.filter(k=>!n||idnNorm(PAGE_TITLES[k]+' '+k).includes(n)).slice(0,30); sel=Math.min(sel,Math.max(0,liste.length-1));
+    res.innerHTML=liste.map((k,i)=>`<div data-k="${k}" class="px-3 py-2 rounded-lg cursor-pointer text-sm" style="${i===sel?'background:#eef2ff;color:#4338ca;font-weight:700':''}">${escapeHtml(PAGE_TITLES[k])}</div>`).join('')||'<div class="text-sm text-gray-400 p-3">Aucune page.</div>'; };
+  const aller=(k)=>{ d.remove(); window._editId=null; showPage(k); };
+  q.oninput=()=>{ sel=0; dessiner(); };
+  q.onkeydown=e=>{ if(e.key==='ArrowDown'){ sel=Math.min(sel+1,liste.length-1); dessiner(); e.preventDefault(); } else if(e.key==='ArrowUp'){ sel=Math.max(sel-1,0); dessiner(); e.preventDefault(); } else if(e.key==='Enter'&&liste[sel]){ aller(liste[sel]); } else if(e.key==='Escape'){ d.remove(); } };
+  res.onclick=e=>{ const k=e.target.closest('[data-k]')?.dataset.k; if(k) aller(k); };
+  dessiner(); q.focus();
+}
+document.addEventListener('keydown',e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); const p=document.getElementById('palette'); if(p) p.remove(); else paletteOuvrir(); } });
+/* Puces de navigation entre vues d'un même module (remplacent les sous-liens de statut de la barre latérale) */
+function chipsNav(items){
+  const cur=window._pageCourante;
+  return `<div class="flex flex-wrap gap-1.5 mb-3">${items.map(([page,lib])=>`<button type="button" class="fam-chip ${cur===page?'active':''}" onclick="showPage('${page}')">${lib}</button>`).join('')}</div>`;
+}
+const CHIPS_DEVIS=[['devis','Tous'],['devis-attente','⏳ En attente'],['devis-cours','En cours'],['devis-annules','Annulés']];
+const CHIPS_PROJETS=[['projets','Tous'],['projets-attente','En attente'],['projets-mesure','Mesure disponible'],['projets-pret','Prêt pour fabrication'],['projets-fabrication','Fabrication'],['projets-installation','Installation'],['projets-termine','Terminés'],['projets-retard','⏰ En retard'],['projets-annule','Annulés']];
+const CHIPS_FACTURES=[['factures','Toutes les factures'],['factures-chantier','Par chantier']];
 function rbacAppliquerSidebar(){
   Object.entries(GROUP_TO_MODULE).forEach(([groupKey,moduleCode])=>{
     const visible=peutModule(moduleCode,'voir');
@@ -1723,8 +1700,14 @@ function rbacAppliquerSidebar(){
     if(parent) parent.classList.toggle('hidden',!visible);
     if(children) children.classList.toggle('hidden',!visible);
   });
+  document.querySelectorAll('.nav-item[data-module]').forEach(b=>b.classList.toggle('hidden',!peutModule(b.dataset.module,'voir')));
   const paramItem=document.querySelector('.nav-item[data-page="parametres"]');
   if(paramItem) paramItem.classList.toggle('hidden',!peutModule('Parametres','voir'));
+  document.querySelectorAll('#sidebarNav .sidebar-group-title').forEach(t=>{      // section sans aucun module visible : titre masqué
+    let n=t.nextElementSibling, visible=false;
+    while(n && !n.classList.contains('sidebar-group-title')){ if(!n.classList.contains('hidden') && !n.classList.contains('sidebar-children')) visible=true; n=n.nextElementSibling; }
+    t.classList.toggle('hidden',!visible);
+  });
 }
 async function rbacAssignerRoleApresInscription(userId,email){
   const {data:invitation}=await sb.from('invitations').select('*').eq('email',email).eq('statut','en_attente').maybeSingle();
@@ -3023,8 +3006,9 @@ async function facturesCharger(){
 async function renderFacturesChantier(el){ await facturesCharger(); facturesAfficher(el); }
 function facturesAfficher(el){
   const rows=window._factChCache.rows;
+  window._chipsFact=chipsNav(CHIPS_FACTURES);
   const annees=[...new Set(rows.map(r=>(r.date||'').slice(0,4)).filter(Boolean))].sort().reverse();
-  el.innerHTML=`
+  el.innerHTML=`${window._chipsFact}
     <div class="card mb-3">
       <div class="grid sm:grid-cols-4 gap-3 mb-3">
         <div class="sm:col-span-2">${fieldWrap('🔎',`<input id="fcQ" placeholder="N° facture, client, chantier, désignation…" oninput="filterFacturesChantier()">`)}</div>
@@ -3498,6 +3482,7 @@ async function renderProjets(el,filterEtape){
         <button class="btn btn-primary" onclick="window._editId=null;showPage('projets-add')">+ Ajouter un chantier</button>
       </div>
     </div>
+    ${chipsNav(CHIPS_PROJETS)}
     <div id="projetsList"></div>`;
   renderProjetsBody();
 }
@@ -10044,6 +10029,7 @@ async function renderDevis(el,filterStatut){
         <button class="btn btn-primary" onclick="window._editId=null;showPage('devis-add')">+ Ajouter un devis</button>
       </div>
     </div>
+    ${chipsNav(CHIPS_DEVIS)}
     <div class="card mb-3">${fieldWrap('🔎',`<input id="dvFilterQ" placeholder="Rechercher : code, client, chantier…" oninput="renderDevisBody()">`)}</div>
     <div id="devisList"></div>`;
   renderDevisBody();
@@ -10975,6 +10961,7 @@ async function renderFactures(el){
         <div class="mt-2"><button class="btn btn-primary btn-sm" onclick="window._editId=null;showPage('devis-add')">+ Créer un devis</button></div></div>`}
     </div>`;
   el.innerHTML=`
+    ${chipsNav(CHIPS_FACTURES)}
     ${blocDevis}
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
       <div class="text-sm text-gray-500" id="facturesCount">${data.length} facture(s)</div>
