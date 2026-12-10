@@ -293,18 +293,7 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
         <button class="nav-child" data-page="commandes-chantier">→ Commandes chantier (suivi)</button>
         <button class="nav-child" data-page="achats-receptions">→ Réceptions fournisseurs</button>
       </div>
-      <button class="nav-parent" data-toggle="stock-g">🏬 <span>Stock</span><span class="chev">▸</span></button>
-      <div class="sidebar-children" data-children="stock-g">
-        <button class="nav-child" data-page="stock-depots">→ Dépôts & points de vente</button>
-        <button class="nav-child" data-page="stock-dashboard">→ Tableau de bord</button>
-        <button class="nav-child" data-page="stock-par-depot">→ Stock par dépôt</button>
-        <button class="nav-child" data-page="stock-mouvements">→ Journal des mouvements</button>
-        <button class="nav-child" data-page="stock-transferts">→ Transferts <span class="nav-badge nav-badge-amber hidden" id="badgeTransferts">0</span></button>
-        <button class="nav-child" data-page="stock-alertes">→ Alertes <span class="nav-badge nav-badge-red" id="badgeStockAlertes">0</span></button>
-        <button class="nav-child" data-page="stock-inventaire">→ Inventaire</button>
-        <button class="nav-child" data-page="stock-inventaires">→ États d'inventaire</button>
-        <button class="nav-child" data-page="stock-valorisation">→ Valorisation du stock</button>
-      </div>
+      <button class="nav-item w-full text-left px-3 py-2.5 rounded-lg" data-page="stock-dashboard" data-also="stock-dashboard,stock-par-depot,stock-mouvements,stock-transferts,stock-alertes,stock-inventaire,stock-inventaires,stock-inventaire-view,stock-valorisation,stock-depots,stock-transfert-edit" data-module="Stock">🏬 <span>Stock</span> <span class="nav-badge nav-badge-red hidden" id="badgeStockMenu">0</span></button>
 
       <div class="sidebar-group-title">Argent</div>
       <button class="nav-parent" data-toggle="caisse-g">💰 <span>Caisse</span><span class="chev">▸</span></button>
@@ -362,6 +351,7 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
         <div id="hdrAvatar" class="avatar" style="cursor:pointer" title="Changer mon mot de passe" onclick="ouvrirChangementMotDePasse(false)">--</div>
       </div>
     </header>
+    <div id="pageTabs"></div>
     <div id="pageContent" class="p-4 sm:p-6"></div>
   </main>
 </div>
@@ -1684,6 +1674,21 @@ function paletteOuvrir(){
   dessiner(); q.focus();
 }
 document.addEventListener('keydown',e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){ e.preventDefault(); const p=document.getElementById('palette'); if(p) p.remove(); else paletteOuvrir(); } });
+/* Onglets d'un module : barre persistante au-dessus de la page (le contenu peut se re-dessiner sans la perdre).
+   Stock : 9 pages regroupées dans l'ordre du flux — pilotage, localisation, mouvements, contrôle, valorisation, configuration. */
+const ONGLETS_STOCK=[['stock-dashboard','📊 Tableau de bord'],['stock-par-depot','🏬 Par dépôt'],['stock-mouvements','🔁 Mouvements'],['stock-transferts','🚚 Transferts','badgeTransferts','amber'],['stock-alertes','⚠️ Alertes','badgeStockAlertes','red'],['stock-inventaire','📝 Inventaire'],['stock-inventaires',"🗂️ États d'inventaire"],['stock-valorisation','💶 Valorisation'],['stock-depots','⚙️ Dépôts & points de vente']];
+const ONGLET_ALIAS={'stock-transfert-edit':'stock-transferts','stock-inventaire-view':'stock-inventaires'};
+function stockBadgesAppliquer(){
+  const b=window._stockBd||{}, set=(id,n)=>{ const e=document.getElementById(id); if(e){ e.textContent=n||0; e.classList.toggle('hidden',!n); } };
+  set('badgeTransferts',b.transferts); set('badgeStockAlertes',b.alertes); set('badgeStockMenu',(b.alertes||0));
+}
+function ongletsPage(page){
+  const host=document.getElementById('pageTabs'); if(!host) return;
+  const cle=ONGLET_ALIAS[page]||page;
+  if(!ONGLETS_STOCK.some(o=>o[0]===cle)){ host.innerHTML=''; return; }
+  host.innerHTML=`<div class="px-4 sm:px-6 pt-4"><div class="flex gap-1.5 overflow-x-auto pb-1" style="scrollbar-width:thin">${ONGLETS_STOCK.map(([k,lib,badge,coul])=>`<button type="button" class="fam-chip ${cle===k?'active':''}" style="flex:none" onclick="window._editId=null;showPage('${k}')">${lib}${badge?` <span class="nav-badge nav-badge-${coul} hidden" id="${badge}">0</span>`:''}</button>`).join('')}</div></div>`;
+  stockBadgesAppliquer();
+}
 /* Puces de navigation entre vues d'un même module (remplacent les sous-liens de statut de la barre latérale) */
 function chipsNav(items){
   const cur=window._pageCourante;
@@ -1727,7 +1732,8 @@ async function showPage(page){
     toast('🔒 Votre rôle ne permet pas d\'accéder à ce module.','error');
     return;
   }
-  document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+  document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page||(b.dataset.also||'').split(',').includes(page)));
+  ongletsPage(page);
   document.querySelectorAll('.nav-child').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
   const groupKey=PAGE_TO_GROUP[page];
   document.querySelectorAll('.nav-parent').forEach(b=>{
@@ -5504,7 +5510,7 @@ const STOCK_TYPE_LABELS={entree:{label:'Entrée',color:'#059669',icon:'⬇️'},
 async function refreshStockAlertesBadge(){
   const {data}=await lireToutesLesPages(sb.from('composants').select('stock_actuel,stock_min,stock_max').order('id'));
   const n=(data||[]).filter(c=>(+c.stock_actuel||0)<(+c.stock_min||0)||(c.stock_max!=null&&(+c.stock_actuel||0)>(+c.stock_max))).length;
-  const el=document.getElementById('badgeStockAlertes'); if(el) el.textContent=n;
+  (window._stockBd=window._stockBd||{}).alertes=n; stockBadgesAppliquer();
 }
 function stockValeur(c){ return (+c.stock_actuel||0)*(+c.cmup||0); }
 async function renderStockDashboard(el){
@@ -14737,7 +14743,7 @@ async function annulerTransfert(id,statut){
 }
 async function refreshTransfertsBadge(){
   const {count}=await sb.from('transferts_stock').select('id',{count:'exact',head:true}).eq('statut','en_transit');
-  const el=document.getElementById('badgeTransferts'); if(el){ el.textContent=count||0; el.classList.toggle('hidden',!count); }
+  (window._stockBd=window._stockBd||{}).transferts=count||0; stockBadgesAppliquer();
 }
 async function imprimerBonTransfert(id){
   const win=window.open('','_blank','width=800,height=1000'); if(!win){ toast('Autorisez les fenêtres pop-up pour imprimer.','error'); return; }
