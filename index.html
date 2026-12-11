@@ -15378,6 +15378,7 @@ function rapportTitre(r){
 function rapportSectionsHtml(r,opts={}){
   const {k,modes,jours,parPdv,parVendeur,articles,docs,caissesRap}=r;
   const pct=(a,b)=>b?(a/b*100).toFixed(1)+' %':'—';
+  const somme=(a,f)=>a.reduce((t,x)=>t+(+f(x)||0),0);
   const kpi=(l,v,s,c)=>`<div class="rp-kpi"><div class="rp-kl">${l}</div><div class="rp-kv" style="${c?'color:'+c:''}">${v}</div>${s?`<div class="rp-ks">${s}</div>`:''}</div>`;
   const h=(t)=>`<h3 class="rp-h">${t}</h3>`;
   const barre=(part)=>`<div class="rp-bar"><div style="width:${Math.max(0,Math.min(100,part*100)).toFixed(1)}%"></div></div>`;
@@ -15409,19 +15410,23 @@ function rapportSectionsHtml(r,opts={}){
   </div>`);
   if(!r.f.pdv && Object.keys(parPdv).length) sections.push(`<div>${h('🏪 Par point de vente')}
     <table><thead><tr><th>Point de vente</th><th class="rp-r">Ventes</th><th class="rp-r">CA TTC</th><th class="rp-r">Part</th><th class="rp-r">Marge</th><th class="rp-r">Panier moyen</th></tr></thead><tbody>
-    ${Object.values(parPdv).sort((a,b)=>b.ca-a.ca).map(x=>`<tr><td>${escapeHtml(x.nom)}</td><td class="rp-r">${x.nb}</td><td class="rp-r">${money(x.ca)}</td><td class="rp-r">${pct(x.ca,k.ca)}</td><td class="rp-r">${money(x.marge)} <span class="rp-m">(${pct(x.marge,x.ca)})</span></td><td class="rp-r">${money(x.ca/x.nb)}</td></tr>`).join('')}</tbody></table></div>`);
+    ${Object.values(parPdv).sort((a,b)=>b.ca-a.ca).map(x=>`<tr><td>${escapeHtml(x.nom)}</td><td class="rp-r">${x.nb}</td><td class="rp-r">${money(x.ca)}</td><td class="rp-r">${pct(x.ca,k.ca)}</td><td class="rp-r">${money(x.marge)} <span class="rp-m">(${pct(x.marge,x.ca)})</span></td><td class="rp-r">${money(x.ca/x.nb)}</td></tr>`).join('')}
+    <tr class="rp-tot"><td>Total</td><td class="rp-r">${k.nb}</td><td class="rp-r">${money(k.ca)}</td><td class="rp-r">${pct(k.ca,k.ca)}</td><td class="rp-r">${money(k.marge)} <span class="rp-m">(${pct(k.marge,k.ca)})</span></td><td class="rp-r">${money(k.panier)}</td></tr></tbody></table></div>`);
   if(listeJours.length>1) sections.push(`<div>${h('📅 Détail par jour')}
     <table><thead><tr><th>Jour</th><th class="rp-r">Ventes</th><th class="rp-r">CA TTC</th><th class="rp-r">Marge</th></tr></thead><tbody>
-    ${listeJours.map(([d,x])=>`<tr style="${x.nb?'':'color:#9ca3af'}"><td>${new Date(d+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'short',day:'2-digit',month:'2-digit'})}</td><td class="rp-r">${x.nb}</td><td class="rp-r">${money(x.ca)}</td><td class="rp-r">${money(x.marge)}</td></tr>`).join('')}</tbody></table></div>`);
+    ${listeJours.map(([d,x])=>`<tr style="${x.nb?'':'color:#9ca3af'}"><td>${new Date(d+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'short',day:'2-digit',month:'2-digit'})}</td><td class="rp-r">${x.nb}</td><td class="rp-r">${money(x.ca)}</td><td class="rp-r">${money(x.marge)}</td></tr>`).join('')}
+    <tr class="rp-tot"><td>Total</td><td class="rp-r">${k.nb}</td><td class="rp-r">${money(k.ca)}</td><td class="rp-r">${money(k.marge)}</td></tr></tbody></table></div>`);
   sections.push(`<div class="rp-grid">
     <div>${h('🏆 Articles les plus vendus')}
       <table><thead><tr><th>Article</th><th class="rp-r">Qté</th><th class="rp-r">CA TTC</th><th class="rp-r">Marge</th></tr></thead><tbody>
       ${articles.slice(0,opts.tousArticles?500:12).map(a=>`<tr><td>${escapeHtml(a.designation)}</td><td class="rp-r">${fmtQte(a.qte)} <span class="rp-m">${escapeHtml(a.unite||'')}</span></td><td class="rp-r">${money(a.ca)}</td><td class="rp-r" style="color:${a.ca-a.cout<0?'#dc2626':'inherit'}">${money(a.ca-a.cout)}</td></tr>`).join('')||'<tr><td colspan="4" class="rp-vide">Aucune vente.</td></tr>'}
+      ${articles.length?`<tr class="rp-tot"><td>Total (${articles.length} article(s))</td><td class="rp-r">${fmtQte(k.articles)}</td><td class="rp-r">${money(articles.reduce((t,a)=>t+a.ca,0))}</td><td class="rp-r">${money(articles.reduce((t,a)=>t+a.ca-a.cout,0))}</td></tr>`:''}
       </tbody></table>${!opts.tousArticles&&articles.length>12?`<div class="rp-m" style="margin-top:4px">+ ${articles.length-12} autre(s) article(s) — voir l'export CSV ou l'impression.</div>`:''}
     </div>
     <div>${h('👤 Par vendeur')}
       <table><thead><tr><th>Vendeur</th><th class="rp-r">Ventes</th><th class="rp-r">CA TTC</th></tr></thead><tbody>
       ${Object.entries(parVendeur).sort((a,b)=>b[1].ca-a[1].ca).map(([n,x])=>`<tr><td>${escapeHtml(n)}</td><td class="rp-r">${x.nb}</td><td class="rp-r">${money(x.ca)}</td></tr>`).join('')||'<tr><td colspan="3" class="rp-vide">—</td></tr>'}
+      <tr class="rp-tot"><td>Total</td><td class="rp-r">${Object.values(parVendeur).reduce((t,x)=>t+x.nb,0)}</td><td class="rp-r">${money(Object.values(parVendeur).reduce((t,x)=>t+x.ca,0))}</td></tr>
       </tbody></table>
     </div>
   </div>`);
@@ -15439,6 +15444,7 @@ function rapportSectionsHtml(r,opts={}){
       ${c.sessions.map(s=>`<tr><td>${new Date(s.date_session+'T00:00:00').toLocaleDateString('fr-FR')}<div class="rp-m">${escapeHtml([s.ouverte_par,s.cloturee_par&&s.cloturee_par!==s.ouverte_par?'→ '+s.cloturee_par:''].filter(Boolean).join(' '))}</div></td>
         <td>${s.statut==='cloturee'?'Clôturée':'<b style="color:#b45309">Ouverte</b>'}</td><td class="rp-r">${money(s.fond_ouverture)}</td><td class="rp-r">${money(s.entrees)}</td><td class="rp-r">${money(s.sorties)}</td><td class="rp-r">${money(s.theorique)}</td>
         <td class="rp-r">${s.statut==='cloturee'?money(s.fond_cloture_reel):'—'}</td><td class="rp-r" style="color:${Math.abs(+s.ecart||0)>=1?(+s.ecart<0?'#dc2626':'#b45309'):'inherit'};font-weight:${Math.abs(+s.ecart||0)>=1?700:400}">${s.statut==='cloturee'?money(s.ecart):'—'}</td></tr>`).join('')||'<tr><td colspan="8" class="rp-vide">Aucune séance sur la période.</td></tr>'}
+      ${c.sessions.length?`<tr class="rp-tot"><td>Total (${c.sessions.length} séance(s))</td><td></td><td class="rp-r">${money(somme(c.sessions,s=>s.fond_ouverture))}</td><td class="rp-r">${money(somme(c.sessions,s=>s.entrees))}</td><td class="rp-r">${money(somme(c.sessions,s=>s.sorties))}</td><td class="rp-r">${money(somme(c.sessions,s=>s.theorique))}</td><td class="rp-r">${money(somme(c.sessions.filter(s=>s.statut==='cloturee'),s=>s.fond_cloture_reel))}</td><td class="rp-r">${money(c.ecartsCloture)}</td></tr>`:''}
       </tbody></table></div>`);
   });
   return sections.join('');
