@@ -51,6 +51,18 @@ def num(v):
     return str(int(v)) if v == int(v) else format(round(float(v), 4), "f").rstrip("0").rstrip(".")
 
 
+def qte_pu(l):
+    """montant est une colonne générée (coalesce(q,1)*coalesce(pu,0)) : on recalcule q/pu pour conserver le montant du fichier."""
+    q, pu, mt = l["q"], l["pu"], l["mt"]
+    if mt is None:
+        return q, pu
+    if not q:
+        return 1, mt
+    if pu is None or abs(q * pu - mt) > 0.5:
+        return q, round(mt / q, 6)
+    return q, pu
+
+
 def nf_norm(s):
     return re.sub(r"\D", "", s or "").lstrip("0")
 
@@ -130,13 +142,13 @@ def sql_chantier(cle, g):
          f"select {dq(libelle)}, {nfac}, {dq(g['date'])}::date, 'en_attente', {dq(SRC_PROJET)}\n"
          f" where not exists (select 1 from public.projets where {garde_lib});")
     vals = ",\n".join(
-        f"({i},{num(l['q']) or 'null'},{dq(l['des'])},{dq(l['f'])},{num(l['pu']) or 'null'},{num(l['mt']) or 'null'},{dq(l['st'])},{dq(l['dp'])}::date,{dq(l['li'])})"
+        f"({i},{num(qte_pu(l)[0]) or 'null'},{dq(l['des'])},{dq(l['f'])},{num(qte_pu(l)[1]) or 'null'},{dq(l['st'])},{dq(l['dp'])}::date,{dq(l['li'])})"
         for i, l in enumerate(g["lignes"], 1))
     cible = (f"p.libelle = {dq(libelle)} and p.source = {dq(SRC_PROJET)}" if cle[0] == "nom"
              else f"ltrim(regexp_replace(coalesce(p.n_facture,''),'\\D','','g'),'0') = {dq(cle[1])} and p.source = {dq(SRC_PROJET)}")
-    m = (f"insert into public.chantier_materiel(projet_id, ordre, quantite, designation, fournisseur, prix_unitaire, montant, statut_paiement, date_paiement, livraison, source)\n"
-         f"select p.id, v.o, v.q::numeric, v.d, v.f, v.pu::numeric, v.mt::numeric, v.st, v.dp, v.li, {dq(SRC_MAT)}\n"
-         f"  from public.projets p,\n  (values\n{vals}\n  ) as v(o,q,d,f,pu,mt,st,dp,li)\n"
+    m = (f"insert into public.chantier_materiel(projet_id, ordre, quantite, designation, fournisseur, prix_unitaire, statut_paiement, date_paiement, livraison, source)\n"
+         f"select p.id, v.o, v.q::numeric, v.d, v.f, v.pu::numeric, v.st, v.dp, v.li, {dq(SRC_MAT)}\n"
+         f"  from public.projets p,\n  (values\n{vals}\n  ) as v(o,q,d,f,pu,st,dp,li)\n"
          f" where {cible}\n"
          f"   and not exists (select 1 from public.chantier_materiel m where m.projet_id = p.id);")
     return libelle, p + "\n" + m + "\n"
