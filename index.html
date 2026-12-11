@@ -86,6 +86,10 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
   .btn-amber{background:#f59e0b;color:#fff}.btn-amber:hover{background:#d97706}
   .card{background:#fff;border:1px solid #e5e7eb;border-radius:14px}
   .page-card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;border-top:4px solid var(--accent);padding:24px}
+  #pageContent{max-width:100%;overflow-x:clip}
+  .page-card,.page-card form,.page-card .field,.page-card .grid>*{min-width:0;max-width:100%}
+  .page-card textarea,.page-card input,.page-card select{max-width:100%;box-sizing:border-box}
+  @media (max-width:639px){.page-card{padding:14px}}
   .page-card h2{font-size:16px;font-weight:800;color:#3b2170;display:flex;align-items:center;gap:8px}
   .page-card .divider{border-top:1px solid #e5e7eb;margin:14px 0 20px}
   .field label{font-size:11px;font-weight:700;color:#6b7280;display:block;margin-bottom:4px}
@@ -4499,7 +4503,7 @@ async function scMajDemandes(){
 }
 function scEntete(projetId){ return `<div class="flex flex-wrap justify-between items-center gap-2 mb-3">
       <h2>📊 Suivi du chantier — matériel, caisse & stock</h2>
-      <div class="flex gap-2"><button class="btn btn-outline" onclick="matAjoutModal('${projetId}')">🧱 Ajouter du matériel</button>
+      <div class="flex flex-wrap gap-2 min-w-0 max-w-full"><button class="btn btn-outline" onclick="matAjoutModal('${projetId}')">🧱 Ajouter du matériel</button>
       <button class="btn btn-outline" onclick="matImprimer('${projetId}')">🖨 Imprimer le matériel</button>
       <button class="btn btn-outline" onclick="matHistoriqueModal('${projetId}')">🕘 Historique</button>
       <button class="btn btn-outline" onclick="openMouvementModal('sortie',null,null,'${projetId}')">📦 Sortie de stock pour ce chantier</button></div>
