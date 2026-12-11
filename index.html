@@ -2616,8 +2616,8 @@ async function renderClientForm(el){
         <div class="field sm:col-span-2"><label>Adresse</label>${fieldWrap('📍',`<input id="clAdresse" value="${escapeHtml(c.adresse||'')}">`)}</div>
         <div class="field sm:col-span-2"><label>Source - Lieu d'affaire</label>${fieldWrap('🌐',`<input id="clSource" value="${escapeHtml(c.source||'')}">`)}</div>
         <div class="field"><label>Commercial</label>${fieldWrap('👤',`<input id="clCommercial" value="${escapeHtml(c.commercial||'')}">`)}</div>
-        <div class="field"><label>Latitude</label>${fieldWrap('🌍',`<input id="clLat" type="number" step="any" value="${c.latitude??''}">`)}</div>
-        <div class="field"><label>Longitude</label>${fieldWrap('🌍',`<input id="clLng" type="number" step="any" value="${c.longitude??''}">`)}</div>
+        <div class="field"><label>Latitude</label>${fieldWrap('🌍',`<input id="clLat" type="number" min="-90" max="90" step="any" value="${c.latitude??''}">`)}</div>
+        <div class="field"><label>Longitude</label>${fieldWrap('🌍',`<input id="clLng" type="number" min="-180" max="180" step="any" value="${c.longitude??''}">`)}</div>
         <div class="field flex items-end"><button type="button" class="btn btn-dark w-full" onclick="geolocateField('clLat','clLng')">📍 Ma position</button></div>
         <div class="sm:col-span-3 border-t pt-3 mt-1">
           <div class="text-xs font-bold text-gray-500 uppercase mb-2">Informations légales — facturation normalisée (FNE)</div>
@@ -2906,8 +2906,8 @@ async function renderProspectForm(el){
         <div class="field"><label>Quartier</label>${fieldWrap('📍',`<input id="prsQuartier" value="${escapeHtml(p.quartier||'')}">`)}</div>
         <div class="field"><label>Source</label>${fieldWrap('🌐',`<input id="prsSource" value="${escapeHtml(p.source||'')}">`)}</div>
         <div class="field sm:col-span-2"><label>Commercial</label>${fieldWrap('👤',`<input id="prsCommercial" value="${escapeHtml(p.commercial||'')}">`)}</div>
-        <div class="field"><label>Latitude</label>${fieldWrap('🌍',`<input id="prsLat" type="number" step="any" value="${p.latitude??''}">`)}</div>
-        <div class="field"><label>Longitude</label>${fieldWrap('🌍',`<input id="prsLng" type="number" step="any" value="${p.longitude??''}">`)}</div>
+        <div class="field"><label>Latitude</label>${fieldWrap('🌍',`<input id="prsLat" type="number" min="-90" max="90" step="any" value="${p.latitude??''}">`)}</div>
+        <div class="field"><label>Longitude</label>${fieldWrap('🌍',`<input id="prsLng" type="number" min="-180" max="180" step="any" value="${p.longitude??''}">`)}</div>
         <div class="field flex items-end"><button type="button" class="btn btn-dark w-full" onclick="geolocateField('prsLat','prsLng')">📍 Ma position</button></div>
         <div class="field sm:col-span-3"><label>Notes</label>${fieldWrap('📝',`<textarea id="prsNotes" rows="3">${escapeHtml(p.notes||'')}</textarea>`)}</div>
         <div class="sm:col-span-3 flex justify-end pt-2"><button type="submit" class="btn btn-primary px-8 py-2.5">SAUVEGARDER</button></div>
@@ -3086,7 +3086,7 @@ function ouvrirModifFacture(cle){
         <div class="text-sm font-semibold mb-2">🛒 Mettre à jour la commande chantier (facultatif)</div>
         <div class="field">${fieldWrap('🧾',`<select id="mfCmd" onchange="mfCmdChoisie('${cle}')"><option value="">— note seule : ne pas modifier la commande —</option>${L.map(c=>`<option value="${c.id}">${escapeHtml((c.designation||'Ligne')+' — '+(c.montant==null?'sans montant':money(c.montant)))}</option>`).join('')}</select>`)}</div>
         <div id="mfCmdChamps" class="hidden grid sm:grid-cols-2 gap-3 mt-2">
-          <div class="field"><label>Nouveau montant (FCFA)</label>${fieldWrap('💰',`<input id="mfMontant" type="number" step="1" oninput="mfCmdChoisie('${cle}',true)">`)}</div>
+          <div class="field"><label>Nouveau montant (FCFA)</label>${fieldWrap('💰',`<input id="mfMontant" type="number" min="0" step="1" oninput="mfCmdChoisie('${cle}',true)">`)}</div>
           <div class="field"><label>Nouvelle désignation (vide = inchangée)</label>${fieldWrap('📝',`<input id="mfDesig">`)}</div>
           <div class="text-xs sm:col-span-2" id="mfEcartAuto"></div>
         </div></div>`:''; })()}
@@ -3712,8 +3712,8 @@ async function renderProjetForm(el,opts={}){
         <div class="field"><label>Quartier (lieu précis)</label>${fieldWrap('📍',`<input id="pjQuartier" value="${escapeHtml(p.quartier||'')}">`)}</div>
         <div class="field"><label>Source - Lieu d'affaire</label>${fieldWrap('🌐',`<input id="pjSource" value="${escapeHtml(p.source||'')}">`)}</div>
         <div class="field sm:col-span-2"><label>Responsable chantier</label>${fieldWrap('👤',`<input id="pjResponsable" value="${escapeHtml(p.responsable||'')}">`)}</div>
-        <div class="field"><label>Latitude</label>${fieldWrap('🌍',`<input id="pjLat" type="number" step="any" value="${p.latitude??''}">`)}</div>
-        <div class="field"><label>Longitude</label>${fieldWrap('🌍',`<input id="pjLng" type="number" step="any" value="${p.longitude??''}">`)}</div>
+        <div class="field"><label>Latitude</label>${fieldWrap('🌍',`<input id="pjLat" type="number" min="-90" max="90" step="any" value="${p.latitude??''}">`)}</div>
+        <div class="field"><label>Longitude</label>${fieldWrap('🌍',`<input id="pjLng" type="number" min="-180" max="180" step="any" value="${p.longitude??''}">`)}</div>
         <div class="field flex items-end"><button type="button" class="btn btn-dark w-full" onclick="geolocateField('pjLat','pjLng')">📍 Ma position</button></div>
         ${p.id?'':`<div class="sm:col-span-3 border rounded-lg p-3">
           <div class="text-xs font-bold text-gray-500 uppercase mb-2">🧱 Calcul du matériel (estimation)</div>
@@ -4695,7 +4695,7 @@ async function ecRegleTypeOuvrir(){
     <div class="grid sm:grid-cols-[1fr_1fr_90px_auto] gap-2 mb-3 items-end">
       <div class="field"><label>Mot-clé</label>${fieldWrap('🔎','<input id="rtMot" placeholder="ex: cornière">')}</div>
       <div class="field"><label>Type</label>${fieldWrap('🛠️',`<select id="rtType">${typeChantierOptions('')}</select>`)}</div>
-      <div class="field"><label>Ordre</label>${fieldWrap('#','<input id="rtOrdre" type="number" value="50">')}</div>
+      <div class="field"><label>Ordre</label>${fieldWrap('#','<input id="rtOrdre" type="number" min="0" value="50">')}</div>
       <button class="btn btn-primary" onclick="ecRegleTypeAjouter()">+ Ajouter</button>
     </div>
     <div class="card overflow-x-auto" style="max-height:45vh;overflow-y:auto"><table><thead><tr><th>Mot-clé</th><th>Type</th><th>Ordre</th><th></th></tr></thead><tbody>
@@ -5212,7 +5212,7 @@ async function renderReferentiels(el){
     corps=`<div class="flex justify-between items-center mb-3 gap-2 flex-wrap"><p class="text-xs text-gray-500">Unités des composants et consommables. Une unité utilisée ne peut pas être supprimée (désactivez-la). Les unités des <b>produits</b> (unité, m², ml) restent fixes : elles pilotent le calcul du prix.</p>
       <button class="btn btn-primary" onclick="ouvrirNouvelleUnite(null)">➕ Nouvelle unité</button></div>
       <div class="card overflow-x-auto"><table><thead><tr><th style="width:80px">Ordre</th><th>Code</th><th>Libellé</th><th class="text-right">Articles</th><th class="text-center">Active</th><th></th></tr></thead><tbody>
-      ${l.map(u=>`<tr${u.actif===false?' style="opacity:.55"':''}><td><input type="number" value="${u.ordre}" style="width:64px" ${dis} onchange="refMajUnite(${jsArg(u.code)},'ordre',+this.value)"></td>
+      ${l.map(u=>`<tr${u.actif===false?' style="opacity:.55"':''}><td><input type="number" min="0" value="${u.ordre}" style="width:64px" ${dis} onchange="refMajUnite(${jsArg(u.code)},'ordre',+this.value)"></td>
         <td class="font-mono">${escapeHtml(u.code)}</td>
         <td><input value="${escapeHtml(u.libelle)}" class="border rounded px-2 py-1 w-full" ${dis} onchange="refMajUnite(${jsArg(u.code)},'libelle',this.value.trim())"></td>
         <td class="text-right">${cpt.unite[u.code]||0}</td>
@@ -5226,7 +5226,7 @@ async function renderReferentiels(el){
       ${orphelines.length?`<div class="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded-lg px-3 py-2 mb-3">⚠ Familles utilisées par des articles mais absentes du référentiel : ${orphelines.map(n=>`<b>${escapeHtml(n)}</b> (${cnt[n]})`).join(', ')}. <button class="underline" onclick="refAjouterOrphelines('${dom}',${jsArg(JSON.stringify(orphelines))})">Les ajouter au référentiel</button></div>`:''}
       <div class="card overflow-x-auto"><table><thead><tr><th style="width:74px">Ordre</th><th style="width:62px">Icône</th><th>Nom</th><th style="width:60px">Couleur</th>${dom==='composant'?'<th>Compte de stock</th>':''}<th class="text-right">Articles</th><th class="text-center">Active</th><th></th></tr></thead><tbody>
       ${l.map(f=>`<tr${f.actif===false?' style="opacity:.55"':''}>
-        <td><input type="number" value="${f.ordre}" style="width:60px" ${dis} onchange="refMajFamille('${f.id}','ordre',+this.value)"></td>
+        <td><input type="number" min="0" value="${f.ordre}" style="width:60px" ${dis} onchange="refMajFamille('${f.id}','ordre',+this.value)"></td>
         <td><input value="${escapeHtml(f.icone||'')}" maxlength="4" style="width:48px;text-align:center;font-size:18px" ${dis} onchange="refMajFamille('${f.id}','icone',this.value.trim()||'📦')"></td>
         <td><input value="${escapeHtml(f.nom)}" class="border rounded px-2 py-1 w-full" style="min-width:180px;border-left:4px solid ${escapeHtml(f.couleur||'#6b7280')}" ${dis} onchange="refRenommerFamille('${f.id}',this)" data-ancien="${escapeHtml(f.nom)}"></td>
         <td><input type="color" value="${escapeHtml(f.couleur||'#6b7280')}" style="width:44px;height:30px;padding:1px" ${dis} onchange="refMajFamille('${f.id}','couleur',this.value)"></td>
@@ -8868,12 +8868,12 @@ function renderTabConfig(){
         <div class="field"><label>Finition / Couleur</label>${fieldWrap(`<span class="inline-block w-3.5 h-3.5 rounded-full border border-black/20 align-middle" style="background:${(CATALOGUE_FINITIONS[c.finition]||CATALOGUE_FINITIONS.blanc9010).hex}"></span>`,`<select onchange="configUpdate('finition',this.value)">${Object.entries(CATALOGUE_FINITIONS).map(([k,v])=>`<option value="${k}" ${(c.finition||'blanc9010')===k?'selected':''}>${escapeHtml(v.label)}</option>`).join('')}</select>`)}</div>
         <div class="field"><label>Standing</label>${fieldWrap('⭐',`<select onchange="configUpdate('standing',this.value)">${Object.entries(COMPOSANT_STANDINGS).map(([k,v])=>`<option value="${k}" ${(c.standing||'standard')===k?'selected':''}>${v.icon} ${v.label}</option>`).join('')}</select>`)}</div>
         <div class="field"><label>Quantité</label>${fieldWrap('#',`<input type="number" min="1" value="${c.qty}" onchange="configUpdate('qty',+this.value||1)">`)}</div>
-        <div class="field"><label>Largeur (mm)</label>${fieldWrap('↔️',`<input type="number" value="${c.w}" onchange="configUpdate('w',+this.value||0)">`)}</div>
-        <div class="field"><label>Hauteur (mm)</label>${fieldWrap('↕️',`<input type="number" value="${c.h}" onchange="configUpdate('h',+this.value||0)">`)}</div>
+        <div class="field"><label>Largeur (mm)</label>${fieldWrap('↔️',`<input type="number" min="0" value="${c.w}" onchange="configUpdate('w',+this.value||0)">`)}</div>
+        <div class="field"><label>Hauteur (mm)</label>${fieldWrap('↕️',`<input type="number" min="0" value="${c.h}" onchange="configUpdate('h',+this.value||0)">`)}</div>
         ${showLeaves?`<div class="field"><label>Nombre de vantaux</label>${fieldWrap('🚪',`<input type="number" min="1" value="${c.leaves}" onchange="configUpdate('leaves',+this.value||1)">`)}</div>`:''}
         ${showVitrage?`<div class="field"><label>Type de vitrage</label>${fieldWrap('🪟',`<select onchange="configUpdate('vitrage',this.value)">${Object.entries(CATALOGUE_VITRAGES).map(([k,v])=>`<option value="${k}" ${(c.vitrage||'DV6-12-6')===k?'selected':''}>${escapeHtml(v.label)} — Ug ${v.ug}</option>`).join('')}</select>`)}</div>`:''}
         ${showJoint?`<div class="field"><label>Type de jonction</label>${fieldWrap('🔗',`<select onchange="configUpdate('jointType',this.value)"><option value="onglet" ${c.jointType==='onglet'?'selected':''}>Onglet 45°</option><option value="equerre" ${c.jointType==='equerre'?'selected':''}>Équerre d'angle</option><option value="about" ${c.jointType==='about'?'selected':''}>Aboutage 90°</option></select>`)}</div>
-        <div class="field"><label>Jeu vitrage (mm)</label>${fieldWrap('📏',`<input type="number" value="${c.gap}" onchange="configUpdate('gap',+this.value||0)">`)}</div>`:''}
+        <div class="field"><label>Jeu vitrage (mm)</label>${fieldWrap('📏',`<input type="number" min="0" value="${c.gap}" onchange="configUpdate('gap',+this.value||0)">`)}</div>`:''}
         ${isGC?`<div class="field"><label>Espacement poteaux (mm)</label>${fieldWrap('📏',`<input type="number" min="500" value="${c.spacing}" onchange="configUpdate('spacing',+this.value||1500)">`)}</div>
         <div class="field"><label>Remplissage</label>${fieldWrap('🧱',`<select onchange="configUpdate('infill',this.value)"><option value="cable" ${c.infill==='cable'?'selected':''}>Câble inox</option><option value="barreaudage" ${c.infill==='barreaudage'?'selected':''}>Barreaudage</option><option value="verre" ${c.infill==='verre'?'selected':''}>Verre feuilleté</option></select>`)}</div>`:''}
         ${TO?ouvChampsParams(TO,c):''}
@@ -9936,23 +9936,23 @@ function renderTabChiffrage(){
       <h3 class="text-xs uppercase tracking-wider text-gray-400 font-bold mb-2">Coût direct</h3>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
         <div class="bg-slate-50 rounded-xl p-3"><span class="text-xs text-gray-500">Matière (total)</span><b class="block text-lg mt-1">${money(res.coutMateriel)}</b></div>
-        <div class="field"><label class="text-xs text-gray-500">Main-d'œuvre — taux horaire</label>${fieldWrap('👷',`<input type="number" value="${c.laborRate}" onchange="configUpdate('laborRate',+this.value||0)">`)}</div>
-        <div class="field"><label class="text-xs text-gray-500">Pose / installation (FCFA)</label>${fieldWrap('🔧',`<input type="number" value="${c.poseForfait}" onchange="configUpdate('poseForfait',+this.value||0)">`)}</div>
+        <div class="field"><label class="text-xs text-gray-500">Main-d'œuvre — taux horaire</label>${fieldWrap('👷',`<input type="number" min="0" value="${c.laborRate}" onchange="configUpdate('laborRate',+this.value||0)">`)}</div>
+        <div class="field"><label class="text-xs text-gray-500">Pose / installation (FCFA)</label>${fieldWrap('🔧',`<input type="number" min="0" value="${c.poseForfait}" onchange="configUpdate('poseForfait',+this.value||0)">`)}</div>
         <div class="bg-slate-100 rounded-xl p-3"><span class="text-xs text-gray-500">Sous-total direct</span><b class="block text-lg mt-1">${money(direct)}</b></div>
       </div>
       <div class="text-xs text-gray-400 mb-4">Main-d'œuvre calculée : ${money(labor)}</div>
       <h3 class="text-xs uppercase tracking-wider text-gray-400 font-bold mb-2">Coût indirect (% du coût direct)</h3>
       <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-2">
-        <div class="field"><label class="text-xs text-gray-500">Énergie %</label>${fieldWrap('⚡',`<input type="number" value="${c.tauxEnergie}" onchange="configUpdate('tauxEnergie',+this.value||0)">`)}</div>
-        <div class="field"><label class="text-xs text-gray-500">Amortissement %</label>${fieldWrap('🏭',`<input type="number" value="${c.tauxAmortissement}" onchange="configUpdate('tauxAmortissement',+this.value||0)">`)}</div>
-        <div class="field"><label class="text-xs text-gray-500">Transport %</label>${fieldWrap('🚚',`<input type="number" value="${c.tauxTransport}" onchange="configUpdate('tauxTransport',+this.value||0)">`)}</div>
-        <div class="field"><label class="text-xs text-gray-500">Frais atelier %</label>${fieldWrap('🏗️',`<input type="number" value="${c.tauxFraisAtelier}" onchange="configUpdate('tauxFraisAtelier',+this.value||0)">`)}</div>
-        <div class="field"><label class="text-xs text-gray-500">Frais admin %</label>${fieldWrap('🗂️',`<input type="number" value="${c.tauxFraisAdmin}" onchange="configUpdate('tauxFraisAdmin',+this.value||0)">`)}</div>
+        <div class="field"><label class="text-xs text-gray-500">Énergie %</label>${fieldWrap('⚡',`<input type="number" min="0" max="100" value="${c.tauxEnergie}" onchange="configUpdate('tauxEnergie',+this.value||0)">`)}</div>
+        <div class="field"><label class="text-xs text-gray-500">Amortissement %</label>${fieldWrap('🏭',`<input type="number" min="0" max="100" value="${c.tauxAmortissement}" onchange="configUpdate('tauxAmortissement',+this.value||0)">`)}</div>
+        <div class="field"><label class="text-xs text-gray-500">Transport %</label>${fieldWrap('🚚',`<input type="number" min="0" max="100" value="${c.tauxTransport}" onchange="configUpdate('tauxTransport',+this.value||0)">`)}</div>
+        <div class="field"><label class="text-xs text-gray-500">Frais atelier %</label>${fieldWrap('🏗️',`<input type="number" min="0" max="100" value="${c.tauxFraisAtelier}" onchange="configUpdate('tauxFraisAtelier',+this.value||0)">`)}</div>
+        <div class="field"><label class="text-xs text-gray-500">Frais admin %</label>${fieldWrap('🗂️',`<input type="number" min="0" max="100" value="${c.tauxFraisAdmin}" onchange="configUpdate('tauxFraisAdmin',+this.value||0)">`)}</div>
       </div>
       <div class="text-right text-sm text-gray-500 mb-5">Total coût indirect : <b>${money(indirect)}</b></div>
       <div class="grid sm:grid-cols-2 gap-3 mb-4">
-        <div class="field"><label>Marge (%)</label>${fieldWrap('💰',`<input type="number" value="${c.margin}" onchange="configUpdate('margin',+this.value||0)">`)}</div>
-        <div class="field"><label>Remise commerciale (%)</label>${fieldWrap('🏷️',`<input type="number" value="${c.remise}" onchange="configUpdate('remise',+this.value||0)">`)}</div>
+        <div class="field"><label>Marge (%)</label>${fieldWrap('💰',`<input type="number" min="0" max="100" value="${c.margin}" onchange="configUpdate('margin',+this.value||0)">`)}</div>
+        <div class="field"><label>Remise commerciale (%)</label>${fieldWrap('🏷️',`<input type="number" min="0" max="100" value="${c.remise}" onchange="configUpdate('remise',+this.value||0)">`)}</div>
       </div>
       <div class="grid md:grid-cols-2 gap-4">
         <div class="bg-slate-900 text-white rounded-xl p-4"><span class="text-sm text-slate-300">Coût de revient total</span><b class="block text-2xl mt-1">${money(total)}</b></div>
@@ -10217,9 +10217,9 @@ function renderDevisEditorBody(){
       <div class="overflow-x-auto mb-3"><table id="lignesTable"><thead><tr><th>Pièce</th><th>Produit / Titre</th><th>L (cm)</th><th>H (cm)</th><th>Qté</th><th>Remise %</th><th>Prix</th><th class="text-right">Total</th><th></th></tr></thead>
       <tbody>${lignes.map((l,i)=>ligneRowHtml(l,i)).join('')}</tbody></table></div>
       <div class="grid sm:grid-cols-2 gap-4 mb-5 max-w-md ml-auto">
-        <div class="field"><label>Réduction (montant)</label>${fieldWrap('➖',`<input id="dvReduction" type="number" step="1" value="${d.reduction||0}">`)}</div>
-        <div class="field"><label>Main-d'œuvre facturée</label>${fieldWrap('👷',`<input id="dvMainOeuvre" type="number" step="1" value="${d.main_oeuvre||0}">`)}</div>
-        <div class="field"><label>Autres charges facturées</label>${fieldWrap('➕',`<input id="dvAutreFrais" type="number" step="1" value="${d.autre_frais||0}">`)}</div>
+        <div class="field"><label>Réduction (montant)</label>${fieldWrap('➖',`<input id="dvReduction" type="number" min="0" step="1" value="${d.reduction||0}">`)}</div>
+        <div class="field"><label>Main-d'œuvre facturée</label>${fieldWrap('👷',`<input id="dvMainOeuvre" type="number" min="0" step="1" value="${d.main_oeuvre||0}">`)}</div>
+        <div class="field"><label>Autres charges facturées</label>${fieldWrap('➕',`<input id="dvAutreFrais" type="number" min="0" step="1" value="${d.autre_frais||0}">`)}</div>
       </div>
       <div class="flex justify-end gap-6 text-sm mb-5">
         <div>Total sans remise : <b>${money(total)}</b></div>
@@ -10237,11 +10237,11 @@ function ligneRowHtml(l,i){
       :`<div style="min-width:150px">${smartSelect('dvLigneProduit'+i,(window._produitsCache||[]).map(p=>({id:p.id,label:p.nom})),l.produit_id,{placeholder:'— Produit / titre libre —',onChange:`onProduitSelect(${i},this.value)`})}</div>`}
       <input value="${escapeHtml(l.titre||'')}" placeholder="Titre / détail" oninput="updateLigne(${i},'titre',this.value)" class="mt-1" style="min-width:150px">
     </td>
-    <td><input type="number" step="0.1" value="${l.largeur||0}" oninput="updateLigne(${i},'largeur',+this.value)" style="width:70px"></td>
-    <td><input type="number" step="0.1" value="${l.hauteur||0}" oninput="updateLigne(${i},'hauteur',+this.value)" style="width:70px"></td>
-    <td><input type="number" step="1" value="${l.quantite||1}" oninput="updateLigne(${i},'quantite',+this.value)" style="width:60px"></td>
-    <td><input type="number" step="1" value="${l.remise_pct||0}" oninput="updateLigne(${i},'remise_pct',+this.value)" style="width:60px"></td>
-    <td><input type="number" step="1" value="${l.prix_unitaire||0}" oninput="updateLigne(${i},'prix_unitaire',+this.value)" style="width:100px"></td>
+    <td><input type="number" min="0" step="0.1" value="${l.largeur||0}" oninput="updateLigne(${i},'largeur',+this.value)" style="width:70px"></td>
+    <td><input type="number" min="0" step="0.1" value="${l.hauteur||0}" oninput="updateLigne(${i},'hauteur',+this.value)" style="width:70px"></td>
+    <td><input type="number" min="0" step="1" value="${l.quantite||1}" oninput="updateLigne(${i},'quantite',+this.value)" style="width:60px"></td>
+    <td><input type="number" min="0" max="100" step="1" value="${l.remise_pct||0}" oninput="updateLigne(${i},'remise_pct',+this.value)" style="width:60px"></td>
+    <td><input type="number" min="0" step="1" value="${l.prix_unitaire||0}" oninput="updateLigne(${i},'prix_unitaire',+this.value)" style="width:100px"></td>
     <td class="text-right font-semibold" id="ligneTotal${i}">${money(ligneTotal(l))}</td>
     <td><button type="button" class="text-red-500 text-xs font-semibold" onclick="removeLigne(${i})">✕</button></td>
   </tr>`;
@@ -11213,8 +11213,8 @@ async function openFicheExecution(ficheId){
       num++;
       rowsHtml+=`<tr data-line="${l.id}">
         <td>${num}</td><td>${escapeHtml(l.produit)}</td><td class="tc">${l.largeur_commande||''}</td><td class="tc">${l.hauteur_commande||''}</td>
-        <td><input type="number" step="0.1" value="${l.largeur_mesuree??''}" style="width:60px" onchange="updateFicheLigne('${l.id}','largeur_mesuree',+this.value)"></td>
-        <td><input type="number" step="0.1" value="${l.hauteur_mesuree??''}" style="width:60px" onchange="updateFicheLigne('${l.id}','hauteur_mesuree',+this.value)"></td>
+        <td><input type="number" min="0" step="0.1" value="${l.largeur_mesuree??''}" style="width:60px" onchange="updateFicheLigne('${l.id}','largeur_mesuree',+this.value)"></td>
+        <td><input type="number" min="0" step="0.1" value="${l.hauteur_mesuree??''}" style="width:60px" onchange="updateFicheLigne('${l.id}','hauteur_mesuree',+this.value)"></td>
         <td class="tc" data-ecart="${l.id}" style="white-space:nowrap">${ecartCellHtml(l)}</td>
         <td>${etatSelect(l.id,'fabrication_alu',l.fabrication_alu)}</td><td>${etatSelect(l.id,'fabrication_vitrage',l.fabrication_vitrage)}</td>
         <td>${etatSelect(l.id,'pose_alu',l.pose_alu)}</td><td>${etatSelect(l.id,'pose_vitrage',l.pose_vitrage)}</td>
@@ -11504,7 +11504,7 @@ async function renderParametres(el){
           <div class="field"><label>RCCM</label>${fieldWrap('📋',`<input id="psRccm" value="${escapeHtml(p.rccm||'')}">`)}</div>
           <div class="field"><label>NCC</label>${fieldWrap('📋',`<input id="psNcc" value="${escapeHtml(p.ncc||'')}">`)}</div>
           <div class="field"><label>Régime fiscal</label>${fieldWrap('🧾',`<select id="psRegime"><option value="reel_normal" ${p.regime_fiscal==='reel_normal'?'selected':''}>Réel normal (RNI)</option><option value="reel_simplifie" ${p.regime_fiscal==='reel_simplifie'?'selected':''}>Réel simplifié (RSI)</option><option value="micro" ${p.regime_fiscal==='micro'?'selected':''}>Micro-entreprise</option></select>`)}</div>
-          <div class="field"><label>TVA (%)</label>${fieldWrap('%',`<input id="psTva" type="number" step="0.5" value="${p.tva_pct??18}">`)}</div>
+          <div class="field"><label>TVA (%)</label>${fieldWrap('%',`<input id="psTva" type="number" min="0" max="100" step="0.5" value="${p.tva_pct??18}">`)}</div>
           <div class="field sm:col-span-2"><label>Adresse</label>${fieldWrap('📍',`<input id="psAdresse" value="${escapeHtml(p.adresse||'')}">`)}</div>
           <div class="field"><label>Email</label>${fieldWrap('✉️',`<input id="psEmail" type="email" value="${escapeHtml(p.email||'')}">`)}</div>
           <div class="field"><label>Téléphone</label>${fieldWrap('📞',`<input id="psTelephone" value="${escapeHtml(p.telephone||'')}">`)}</div>
@@ -11940,7 +11940,7 @@ function ecrRenderLignes(){
     <div class="grid gap-2 mb-2 items-center" style="grid-template-columns:2fr 90px 130px 1.4fr 32px">
       <select onchange="ecrMajLigne(${i},'compte_code',this.value)"><option value="">Compte…</option>${compteOptionsHtml(l.compte_code)}</select>
       <select onchange="ecrMajLigne(${i},'sens',this.value)"><option value="D" ${l.sens==='D'?'selected':''}>Débit</option><option value="C" ${l.sens==='C'?'selected':''}>Crédit</option></select>
-      <input type="number" step="1" placeholder="Montant" value="${l.montant||''}" onchange="ecrMajLigne(${i},'montant',this.value)">
+      <input type="number" min="0" step="1" placeholder="Montant" value="${l.montant||''}" onchange="ecrMajLigne(${i},'montant',this.value)">
       <input placeholder="Libellé ligne" value="${escapeHtml(l.libelle||'')}" onchange="ecrMajLigne(${i},'libelle',this.value)">
       <button type="button" title="Supprimer" class="text-red-500" onclick="ecrSupprimerLigne(${i})">✕</button>
     </div>`).join('');
@@ -14316,7 +14316,7 @@ function ouvrirEncaissementModal(factureId,montantRestant,retourProjet){
       <p class="text-sm text-gray-500 mb-3">Reste à payer : <b>${money(montantRestant)}</b></p>
       <div class="grid sm:grid-cols-2 gap-3 mb-3">
         <div class="field"><label>Date</label>${fieldWrap('📅',`<input id="encDate" type="date" value="${new Date().toISOString().slice(0,10)}">`)}</div>
-        <div class="field"><label>Montant (FCFA)</label>${fieldWrap('💵',`<input id="encMontant" type="number" value="${montantRestant}">`)}</div>
+        <div class="field"><label>Montant (FCFA)</label>${fieldWrap('💵',`<input id="encMontant" type="number" min="0" value="${montantRestant}">`)}</div>
       </div>
       <div class="field mb-3"><label>Mode de paiement</label>${fieldWrap('💳',`<select id="encMode" onchange="document.getElementById('encCaisseWrap').style.display=this.value==='espece'?'':'none'"><option value="espece">Espèces</option><option value="banque">Virement bancaire</option><option value="mobile_money">Mobile Money</option><option value="cheque">Chèque</option></select>`)}</div>
       <div class="field mb-4" id="encCaisseWrap"><label>Caisse</label>${fieldWrap('💰',`<select id="encCaisse"><option value="">— Choisir —</option>${(caisses||[]).filter(c=>peutUtiliserCaisse(c.id)).map(c=>`<option value="${c.id}">${escapeHtml(c.nom)}</option>`).join('')}</select>`)}</div>
@@ -16909,7 +16909,7 @@ function rbacOuvrirRoleModal(roleId,dupliquer){
     </div>
     <div class="grid sm:grid-cols-2 gap-3 mb-3">
       <div class="field"><label>Niveau hiérarchique (1 à 4)</label>${fieldWrap('📶',`<select id="roleNiveau">${[1,2,3,4].map(n=>`<option value="${n}" ${role&&role.niveau===n?'selected':''}>${n}</option>`).join('')}</select>`)}</div>
-      <div class="field"><label>Plafond de validation (FCFA, vide = illimité)</label>${fieldWrap('💰',`<input id="rolePlafond" type="number" value="${role&&role.plafond_validation!=null?role.plafond_validation:''}">`)}</div>
+      <div class="field"><label>Plafond de validation (FCFA, vide = illimité)</label>${fieldWrap('💰',`<input id="rolePlafond" type="number" min="0" value="${role&&role.plafond_validation!=null?role.plafond_validation:''}">`)}</div>
     </div>
     <div class="field mb-4"><label>Description</label>${fieldWrap('📝',`<input id="roleDescription" value="${escapeHtml(role?.description||'')}">`)}</div>
     <div class="mb-4 max-h-72 overflow-y-auto border rounded-lg p-3">
@@ -17055,7 +17055,7 @@ async function renderRealisationForm(el){
         </div>
         <div class="field sm:col-span-2"><label>Titre</label>${fieldWrap('🛠️',`<input id="reTitre" required value="${escapeHtml(r.titre||'')}">`)}</div>
         <div class="field"><label>Famille</label>${fieldWrap('🏷️',`<select id="reFamille" data-prec="${escapeHtml(r.famille||'')}" onchange="familleSelectChange(this,'produit')"><option value="">—</option>${familleOptionsHtml('produit',r.famille)}</select>`)}</div>
-        <div class="field"><label>Ordre d'affichage</label>${fieldWrap('#',`<input id="reOrdre" type="number" value="${r.ordre??0}">`)}</div>
+        <div class="field"><label>Ordre d'affichage</label>${fieldWrap('#',`<input id="reOrdre" type="number" min="0" value="${r.ordre??0}">`)}</div>
         <div class="field sm:col-span-2"><label>Description</label>${fieldWrap('📝',`<textarea id="reDescription" rows="3">${escapeHtml(r.description||'')}</textarea>`)}</div>
         <div class="field sm:col-span-2 flex items-center gap-2">
           <input type="checkbox" id="rePublie" ${r.publie===false?'':'checked'} style="width:16px;height:16px">
