@@ -125,7 +125,7 @@ def sql_chantier(cle, g):
     else:
         libelle = g["noms"][0]
         nfac = "null"
-        garde_lib = f"(libelle = {dq(libelle)} and source = {dq(SRC_PROJET)})"
+        garde_lib = f"(libelle = {dq(libelle)})"
     p = (f"insert into public.projets(libelle, n_facture, date_debut, etape, source)\n"
          f"select {dq(libelle)}, {nfac}, {dq(g['date'])}::date, 'en_attente', {dq(SRC_PROJET)}\n"
          f" where not exists (select 1 from public.projets where {garde_lib});")
@@ -145,9 +145,13 @@ def sql_chantier(cle, g):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("xlsx"); ap.add_argument("--out", default="import_sql"); ap.add_argument("--lot", type=int, default=40, help="chantiers par fichier SQL")
+    ap.add_argument("--exclude", help="fichier : n° facture normalisés déjà en base (séparés par virgule/ligne)")
     ap.add_argument("--dry-run", action="store_true", help="n'écrit rien, affiche le récapitulatif")
     a = ap.parse_args()
     groupes, ignorees = collecter(a.xlsx)
+    if a.exclude:
+        ex = set(re.split(r"[\s,]+", open(a.exclude, encoding="utf-8").read().strip()))
+        groupes = collections.OrderedDict((k, g) for k, g in groupes.items() if not (k[0] == "nf" and k[1] in ex))
     nA = sum(1 for k in groupes if k[0] == "nf"); nB = len(groupes) - nA
     nl = sum(len(g["lignes"]) for g in groupes.values()); mt = sum((l["mt"] or 0) for g in groupes.values() for l in g["lignes"])
     print(f"Chantiers candidats : {len(groupes)} (avec n° facture : {nA}, sans : {nB}) · lignes : {nl} · montant : {round(mt):,} FCFA".replace(",", " "))
