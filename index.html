@@ -15673,8 +15673,12 @@ async function renderCaisseBrouillard(el){
     </div>
     <div class="page-card mb-4">
       <div class="flex flex-wrap gap-2 items-end">
-        <div class="field" style="flex:1;min-width:220px"><label>🔎 Rechercher un mouvement (N° BS / BE ou libellé), toutes périodes</label>${fieldWrap('🔎',`<input id="brRech" placeholder="ex. BS-26324, BE-1200 ou METALCIE" onkeydown="if(event.key==='Enter'){event.preventDefault();brouillardRechercher()}">`)}</div>
+        <div class="field" style="flex:1;min-width:220px"><label>🔎 Rechercher un mouvement (N° BS / BE ou libellé) — période facultative</label>${fieldWrap('🔎',`<input id="brRech" placeholder="ex. BS-26324, BE-1200 ou METALCIE" onkeydown="if(event.key==='Enter'){event.preventDefault();brouillardRechercher()}">`)}</div>
+        <div class="field"><label>Du</label>${fieldWrap('📅',`<input type="date" id="brRDu" onchange="brouillardRechercher()">`)}</div>
+        <div class="field"><label>Au</label>${fieldWrap('📅',`<input type="date" id="brRAu" onchange="brouillardRechercher()">`)}</div>
         <button class="btn btn-outline" onclick="brouillardRechercher()">Chercher</button>
+        <button class="btn btn-outline" onclick="brouillardRechImprimer()">🖨 Imprimer</button>
+        <button class="btn btn-outline" onclick="['brRech','brRDu','brRAu'].forEach(i=>{document.getElementById(i).value=''});document.getElementById('brRechRes').innerHTML='';window._brRechData=null">✕</button>
       </div>
       <div id="brRechRes" class="mt-2"></div>
     </div>
@@ -15687,28 +15691,56 @@ async function renderCaisseBrouillard(el){
     </div>
     <div class="page-card">${brouillardSectionsHtml(b)}</div>`;
 }
-/* Recherche d'un mouvement par n° de pièce (BS/BE) ou libellé, sur toutes les périodes ; « Voir » ouvre la séance concernée */
+/* Recherche d'un mouvement par n° de pièce (BS/BE) ou libellé, période facultative ; « Voir » ouvre la séance concernée */
+function brouillardRechTableau(L,S,impr){
+  const jour=m=>String(m.date_mouvement||'').slice(0,10), net=v=>`<td class="br-r" style="font-weight:700;white-space:nowrap">${v<0?'−':''} ${money(Math.abs(v))}</td>`;
+  const span=impr?3:4;
+  const ligne=m=>{ const x=S[m.session_id]; return `<tr><td class="br-m" style="white-space:nowrap">${fmtDate(m.date_mouvement)}</td><td style="font-family:monospace;font-size:11.5px;white-space:nowrap">${escapeHtml(m.numero||'—')}</td><td>${escapeHtml(m.motif||'')}${m.beneficiaire?' — '+escapeHtml(m.beneficiaire):''}</td><td class="br-m">${m.projet_id?escapeHtml(chantierLabel(m.projet_id)):'—'}</td><td class="br-r ${m.type==='entree'?'br-e':'br-s'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</td>${impr?'':`<td>${x?`<button type="button" class="btn btn-outline text-xs" onclick="brouillardVoir('${x.caisse_id}','${x.date_session}')">📖 Voir</button>`:''}</td>`}</tr>`; };
+  let corps='', lot=[], jc=null, tE=0, tS=0;
+  const sousTotal=()=>{ if(!lot.length) return; const e=lot.filter(m=>m.type==='entree').reduce((t,m)=>t+(+m.montant||0),0), o=lot.filter(m=>m.type!=='entree').reduce((t,m)=>t+(+m.montant||0),0);
+    corps+=`<tr style="background:#f8fafc"><td colspan="${span+1}" style="text-align:right;font-weight:600">Sous-total ${fmtDate(jc)} · ${lot.length} mouvement(s) · entrées ${money(e)} · sorties ${money(o)}</td>${net(e-o)}${impr?'':'<td></td>'}</tr>`; tE+=e; tS+=o; lot=[]; };
+  L.forEach(m=>{ if(jour(m)!==jc){ sousTotal(); jc=jour(m); } corps+=ligne(m); lot.push(m); }); sousTotal();
+  return `<table class="br-t"><thead><tr><th>Date</th><th>N°</th><th>Libellé</th><th>Chantier</th><th class="br-r">Montant</th>${impr?'':'<th></th>'}</tr></thead><tbody>${corps}</tbody><tfoot><tr style="background:#ede9fe"><td colspan="${span+1}" style="text-align:right;font-weight:800">TOTAL · ${L.length} mouvement(s) · entrées ${money(tE)} · sorties ${money(tS)}</td>${net(tE-tS)}${impr?'':'<td></td>'}</tr></tfoot></table>`;
+}
 async function brouillardRechercher(){
   const host=document.getElementById('brRechRes'); if(!host) return;
   const q=(document.getElementById('brRech')?.value||'').trim().replace(/[%,()*]/g,'');
-  if(q.length<3){ host.innerHTML='<span class="text-xs text-gray-500">Saisissez au moins 3 caractères.</span>'; return; }
+  const du=document.getElementById('brRDu')?.value||'', au=document.getElementById('brRAu')?.value||'';
+  if(du&&au&&du>au){ host.innerHTML='<span class="text-xs text-red-600">Période invalide : « Du » après « Au ».</span>'; return; }
+  if(q.length<3&&!du&&!au){ host.innerHTML='<span class="text-xs text-gray-500">Saisissez au moins 3 caractères ou choisissez une période.</span>'; return; }
+  if(q&&q.length<3){ host.innerHTML='<span class="text-xs text-gray-500">Saisissez au moins 3 caractères.</span>'; return; }
   host.innerHTML='<span class="text-xs text-gray-500">Recherche…</span>';
-  const {data,error}=await sb.from('caisse_mouvements').select('id,numero,date_mouvement,type,montant,motif,beneficiaire,projet_id,session_id').or(`numero.ilike.%${q}%,motif.ilike.%${q}%,beneficiaire.ilike.%${q}%`).order('date_mouvement',{ascending:false}).limit(40);
+  let rq=sb.from('caisse_mouvements').select('id,numero,date_mouvement,type,montant,motif,beneficiaire,projet_id,session_id');
+  if(q) rq=rq.or(`numero.ilike.%${q}%,motif.ilike.%${q}%,beneficiaire.ilike.%${q}%`);
+  if(du) rq=rq.gte('date_mouvement',du);
+  if(au){ const d=new Date(au+'T00:00:00'); d.setDate(d.getDate()+1); rq=rq.lt('date_mouvement',isoLocal(d)); }
+  const {data,error}=await rq.order('date_mouvement',{ascending:false}).limit(40);
   if(error){ host.innerHTML=`<span class="text-xs text-red-600">${escapeHtml(error.message)}</span>`; return; }
   const sids=[...new Set((data||[]).map(m=>m.session_id).filter(Boolean))];
   const {data:ses}=sids.length?await sb.from('caisse_sessions').select('id,caisse_id,date_session').in('id',sids):{data:[]};
   const S=Object.fromEntries((ses||[]).map(x=>[x.id,x]));
   const L=(data||[]).filter(m=>!S[m.session_id]||peutUtiliserCaisse(S[m.session_id].caisse_id));
+  window._brRechData=null;
   if(!L.length){ host.innerHTML='<span class="text-xs text-gray-500">Aucun mouvement trouvé.</span>'; return; }
   await chargerChantiersRef();
-  const sg=m=>m.type==='entree'?1:-1, jour=m=>String(m.date_mouvement||'').slice(0,10);
-  const ligne=m=>{ const x=S[m.session_id]; return `<tr><td class="br-m" style="white-space:nowrap">${fmtDate(m.date_mouvement)}</td><td style="font-family:monospace;font-size:11.5px;white-space:nowrap">${escapeHtml(m.numero||'—')}</td><td>${escapeHtml(m.motif||'')}${m.beneficiaire?' — '+escapeHtml(m.beneficiaire):''}</td><td class="br-m">${m.projet_id?escapeHtml(chantierLabel(m.projet_id)):'—'}</td><td class="br-r ${m.type==='entree'?'br-e':'br-s'}">${m.type==='entree'?'+':'−'} ${money(m.montant)}</td><td>${x?`<button type="button" class="btn btn-outline text-xs" onclick="brouillardVoir('${x.caisse_id}','${x.date_session}')">📖 Voir</button>`:''}</td></tr>`; };
-  const net=v=>`<td class="br-r" style="font-weight:700;white-space:nowrap">${v<0?'−':''} ${money(Math.abs(v))}</td>`;
-  let corps='', lot=[], jc=null, tE=0, tS=0;
-  const sousTotal=()=>{ if(!lot.length) return; const e=lot.filter(m=>m.type==='entree').reduce((t,m)=>t+(+m.montant||0),0), o=lot.filter(m=>m.type!=='entree').reduce((t,m)=>t+(+m.montant||0),0);
-    corps+=`<tr style="background:#f8fafc"><td colspan="4" style="text-align:right;font-weight:600">Sous-total ${fmtDate(jc)} · ${lot.length} mouvement(s) · entrées ${money(e)} · sorties ${money(o)}</td>${net(e-o)}<td></td></tr>`; tE+=e; tS+=o; lot=[]; };
-  L.forEach(m=>{ if(jour(m)!==jc){ sousTotal(); jc=jour(m); } corps+=ligne(m); lot.push(m); }); sousTotal();
-  host.innerHTML=`<div style="overflow-x:auto;max-height:320px"><table class="br-t"><thead><tr><th>Date</th><th>N°</th><th>Libellé</th><th>Chantier</th><th class="br-r">Montant</th><th></th></tr></thead><tbody>${corps}</tbody><tfoot><tr style="background:#ede9fe"><td colspan="4" style="text-align:right;font-weight:800">TOTAL · ${L.length} mouvement(s) · entrées ${money(tE)} · sorties ${money(tS)}</td>${net(tE-tS)}<td></td></tr></tfoot></table></div>${(data||[]).length>=40?'<div class="text-xs text-gray-400 mt-1">40 premiers résultats — totaux sur ces résultats. Affinez la recherche.</div>':''}`;
+  window._brRechData={L,S,q,du,au,limite:(data||[]).length>=40};
+  host.innerHTML=`<div style="overflow-x:auto;max-height:320px">${brouillardRechTableau(L,S,false)}</div>${(data||[]).length>=40?'<div class="text-xs text-gray-400 mt-1">40 premiers résultats — totaux sur ces résultats. Affinez la recherche.</div>':''}`;
+}
+async function brouillardRechImprimer(){
+  if(!document.getElementById('brRechRes')?.innerHTML.trim()) await brouillardRechercher();
+  const r=window._brRechData; if(!r){ toast('Aucun résultat à imprimer.','error'); return; }
+  const fd=d=>new Date(d+'T00:00:00').toLocaleDateString('fr-FR');
+  const per=r.du||r.au?(r.du&&r.au?`du ${fd(r.du)} au ${fd(r.au)}`:r.du?`depuis le ${fd(r.du)}`:`jusqu'au ${fd(r.au)}`):'Toutes périodes';
+  const win=window.open('','_blank','width=1000,height=1200'); if(!win){ toast('Autorisez les fenêtres pop-up pour imprimer.','error'); return; }
+  await impEcrire(win,{type:'BROUILLARD',titre:'Recherche de mouvements de caisse',periode:per,niveau:r.q?'Recherche : '+r.q:'Tous les mouvements',contenu:true},`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Recherche de mouvements de caisse</title>
+    <style>*{box-sizing:border-box}body{font-family:Arial,sans-serif;padding:26px;color:#0f172a;font-size:12px}${BROUILLARD_CSS}@media print{body{padding:0}.noprint{display:none}}</style></head><body>
+    <div class="noprint" style="text-align:right;margin-bottom:10px"><button onclick="window.print()" style="background:#6d28d9;color:#fff;border:0;padding:8px 16px;border-radius:6px;font-weight:700;cursor:pointer">🖨 Imprimer</button></div>
+    ${printCompanyHeaderHtml()}
+    <h1 style="font-size:18px;margin:0">RECHERCHE DE MOUVEMENTS DE CAISSE</h1>
+    <div style="color:#64748b;margin:4px 0 10px">Période : ${escapeHtml(per)}${r.q?' · Recherche : '+escapeHtml(r.q):''} · édité le ${new Date().toLocaleString('fr-FR')} par ${escapeHtml(CURRENT_USER?.email||'')}${r.limite?' · 40 premiers résultats':''}</div>
+    ${brouillardRechTableau(r.L,r.S,true)}
+    <script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script></body></html>`);
+  win.document.close(); win.focus();
 }
 function brouillardVoir(caisseId,jour){ const f=window._brouillard; f.caisseId=caisseId; f.debut=f.fin=jour; f.manuel=true; showPage('caisse-brouillard'); }
 function brouillardPeriode(b){
