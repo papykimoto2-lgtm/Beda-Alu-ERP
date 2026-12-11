@@ -4525,13 +4525,13 @@ function scTabHtml(tab,D){
   return `<div class="mb-3 text-sm flex flex-wrap items-center gap-2">🧾 N° de facture du chantier : <b>${escapeHtml(nFact||'non renseigné')}</b>
       ${caisseN.length+stockN.length?`<span class="pill" style="color:#d97706;border-color:#d97706">${caisseN.length} mouvement(s) de caisse et ${stockN.length} de stock trouvés via ce n°</span><button class="btn btn-outline text-xs" onclick="rattacherMouvementsFacture('${projetId}')">🔗 Rattacher définitivement</button>`:(nFact?'<span class="text-xs text-gray-400">aucun mouvement non rattaché trouvé</span>':'<span class="text-xs text-gray-400">renseignez-le dans la fiche du chantier (haut de page)</span>')}
     </div>
-    ${(()=>{ const src=sDevis>0?'devis':(pjS?.montant_marche!=null?'saisi':null), mm=src==='devis'?sDevis:(src==='saisi'?+pjS.montant_marche:null), cout=matL.reduce((t,m)=>t+(+m.montant||0),0);
+    ${(()=>{ const src=sDevis>0?'devis':(pjS?.montant_marche!=null?'saisi':null), mm=src==='devis'?sDevis:(src==='saisi'?+pjS.montant_marche:null), coutFiche=matL.reduce((t,m)=>t+(+m.montant||0),0), cout=coutFiche+materiaux;   // coût de revient = matériel de la fiche + sorties de stock au CMUP (aucun décaissement)
       if(mm===null) return `<div class="mb-3 text-xs text-amber-600">💰 Marché non défini — créer un devis pour ce chantier (ou, à défaut, saisir « Montant du marché » dans la fiche).</div>`;
       const marge=mm-cout, pct=mm?Math.round(marge/mm*100):0;
       return `<div class="grid sm:grid-cols-4 gap-3 mb-3">
       <div class="card p-3"><div class="text-xs text-gray-400">Marché TTC</div><div class="text-lg font-black">${money(mm)}</div><div class="text-xs text-gray-400">${src==='devis'?'d’après le devis':'montant saisi (sans devis)'}</div></div>
-      <div class="card p-3"><div class="text-xs text-gray-400">Coût du matériel</div><div class="text-lg font-black">${money(cout)}</div></div>
-      <div class="card p-3"><div class="text-xs text-gray-400">Marge brute (marché − matériel)</div><div class="text-lg font-black ${marge<0?'text-red-600':'text-emerald-600'}">${money(marge)}</div><div class="text-xs text-gray-400">${pct} % du marché</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Coût de revient matériel</div><div class="text-lg font-black">${money(cout)}</div><div class="text-xs text-gray-400">fiche ${money(coutFiche)} + stock ${money(materiaux)}</div></div>
+      <div class="card p-3"><div class="text-xs text-gray-400">Marge brute (marché − coût de revient)</div><div class="text-lg font-black ${marge<0?'text-red-600':'text-emerald-600'}">${money(marge)}</div><div class="text-xs text-gray-400">${pct} % du marché</div></div>
       <div class="card p-3"><div class="text-xs text-gray-400">Reste à facturer</div><div class="text-lg font-black">${money(Math.max(0,mm-sFact))}</div></div></div>`; })()}
     <div class="grid sm:grid-cols-4 gap-3 mb-4">
       <div class="card p-3"><div class="text-xs text-gray-400">Dépenses de caisse</div><div class="text-lg font-black text-red-600">${money(depenses)}</div></div>
