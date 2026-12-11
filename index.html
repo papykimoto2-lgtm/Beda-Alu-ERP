@@ -1740,6 +1740,7 @@ async function showPage(page){
     const isMatch=b.dataset.toggle===groupKey;
     if(isMatch){ b.classList.add('open'); document.querySelector(`.sidebar-children[data-children="${groupKey}"]`).classList.add('open'); }
   });
+  if(page!=='projets-add') window._retourChantier=null;
   window._pageCourante=page;
   document.getElementById('pageTitle').textContent=PAGE_TITLES[page]||'';
   const el=document.getElementById('pageContent');
@@ -2379,7 +2380,7 @@ async function voirChantiersClient(clientId){
   const c=(window._clientsListCache||[]).find(x=>x.id===clientId)||{};
   const nom=[c.civilite,c.nom,c.prenoms].filter(Boolean).join(' ')||'Client';
   openModal(`<div class="p-6 text-center text-sm text-gray-400">Chargement des chantiers de ${escapeHtml(nom)}…</div>`);
-  const {data:projets,error}=await sb.from('projets').select('id,code,libelle,etape,date_debut,date_fin,commune,created_at').eq('client_id',clientId).order('created_at',{ascending:false});
+  const {data:projets,error}=await sb.from('projets').select('id,code,libelle,etape,type_chantier,date_debut,date_fin,commune,created_at').eq('client_id',clientId).order('created_at',{ascending:false});
   if(error){ openModal(`<div class="p-6 text-sm text-red-600">${escapeHtml(error.message)}</div><div class="p-4 text-right"><button class="btn btn-outline" onclick="closeModal()">Fermer</button></div>`); return; }
   const ids=(projets||[]).map(p=>p.id);
   const mat={};
@@ -2392,10 +2393,11 @@ async function voirChantiersClient(clientId){
       <td class="font-semibold whitespace-nowrap">${f?escapeHtml(f):'<span class="text-gray-400">—</span>'}</td>
       <td class="text-xs text-gray-500">${escapeHtml(p.code||'')}</td>
       <td>${escapeHtml(p.libelle||'')}</td>
+      <td class="whitespace-nowrap">${typeChantierPill(p.type_chantier)}</td>
       <td>${badge(STATUT_PROJET,p.etape)}</td>
       <td class="text-xs whitespace-nowrap">${p.date_debut?fmtDate(p.date_debut):'—'}${p.date_fin?' → '+fmtDate(p.date_fin):''}</td>
       <td class="text-right">${mat[p.id]?money(mat[p.id]):'—'}</td>
-      <td class="text-right whitespace-nowrap"><button class="btn btn-outline" onclick="closeModal();window._editId='${p.id}';showPage('projets-add')">Ouvrir</button></td>
+      <td class="text-right whitespace-nowrap"><button class="btn btn-outline" onclick="closeModal();window._editId='${p.id}';window._retourChantier={page:'clients',fn:'voirChantiersClient(\\'${clientId}\\')'};showPage('projets-add')">Ouvrir</button></td>
     </tr>`; }).join('');
   const totalMat=Object.values(mat).reduce((t,v)=>t+v,0);
   openModal(`
@@ -2405,8 +2407,8 @@ async function voirChantiersClient(clientId){
       <button class="btn btn-outline" onclick="closeModal()">✕</button>
     </div>
     <div class="overflow-x-auto" style="max-height:60vh;overflow-y:auto"><table>
-      <thead><tr><th>N° facture</th><th>Code</th><th>Libellé</th><th>Étape</th><th>Période</th><th class="text-right">Matériel</th><th></th></tr></thead>
-      <tbody>${lignes||'<tr><td colspan="7" class="text-gray-400 text-center p-4">Aucun chantier pour ce client.</td></tr>'}</tbody>
+      <thead><tr><th>N° facture</th><th>Code</th><th>Libellé</th><th>Type</th><th>Étape</th><th>Période</th><th class="text-right">Matériel</th><th></th></tr></thead>
+      <tbody>${lignes||'<tr><td colspan="8" class="text-gray-400 text-center p-4">Aucun chantier pour ce client.</td></tr>'}</tbody>
     </table></div>`);
 }
 async function printClientFiche(id){
@@ -3660,6 +3662,12 @@ function chantierValeur(prefixe){
 function clientItems(){
   return (window._clientsCache||[]).map(c=>({id:c.id,label:[c.nom,c.prenoms].filter(Boolean).join(' ')}));
 }
+async function chantierRetour(){
+  const r=window._retourChantier; window._editId=null;
+  if(!r){ showPage('projets'); return; }
+  await showPage(r.page); window._retourChantier=null;
+  try{ await new Function('return '+r.fn)(); }catch(e){}
+}
 async function renderProjetForm(el,opts={}){
   const [{data:clients},{data:cats},{data:comps}]=await Promise.all([sb.from('clients').select('id,nom,prenoms').order('nom'),sb.from('client_categories').select('nom').order('nom'),sb.from('composants').select('id,nom,unite,prix_unitaire').order('nom')]);
   window._pjComps=comps||[]; window._pjMat=[];
@@ -3669,6 +3677,7 @@ async function renderProjetForm(el,opts={}){
   if(window._editId){ const {data}=await sb.from('projets').select('*').eq('id',window._editId).single(); p=data||{}; }
   el.innerHTML=`
     <div class="page-card max-w-4xl">
+      ${window._retourChantier?`<button type="button" class="btn btn-outline mb-3" onclick="chantierRetour()">← Retour</button>`:''}
       <h2>${opts.depuisClient?'👤🏗️ Nouveau client + chantier':'🏗️ '+(p.id?'Modifier':'Ajouter')+' un chantier'}</h2>
       <div class="divider"></div>
       <form id="projetForm" class="grid sm:grid-cols-3 gap-4">
