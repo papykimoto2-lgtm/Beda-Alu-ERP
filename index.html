@@ -1733,6 +1733,7 @@ async function rbacAssignerRoleApresInscription(userId,email){
 
 window._editId=null;
 async function showPage(page){
+  if(await caisseQuitterGarde(page)) return;
   if(window._rbac.loaded && PAGE_TO_MODULE[page] && !peutModule(PAGE_TO_MODULE[page],'voir')){
     toast('🔒 Votre rôle ne permet pas d\'accéder à ce module.','error');
     return;
@@ -13650,6 +13651,7 @@ async function caisseSauverNouvelle(){
 
 /* ---------- Détail d'une caisse : session, mouvements, ventilation, transferts ---------- */
 async function renderCaisseDetail(el){
+  window._apresCloture=null; window._caisseQuitteOk=null;
   const caisseId=window._editId;
   await comptaAutoCaisse({silencieux:true});
   const {data:c}=await sb.from('caisses').select('*, projets(libelle)').eq('id',caisseId).single();
@@ -14284,9 +14286,39 @@ async function caisseConfirmerCloture(theorique){
   }
   await sb.from('caisse_sessions').update({statut:'cloturee',fond_cloture_theorique:theorique,fond_cloture_reel:reel,ecart,cloturee_par:CURRENT_USER.email,cloturee_par_id:CURRENT_USER.id,cloturee_le:new Date().toISOString(),ecart_ecriture_id:ecartEcritureId}).eq('id',session.id);
   toast('Séance clôturée.'); closeModal();
-  showPage('caisse-detail');
+  const dest=window._apresCloture; window._apresCloture=null; window._caisseQuitteOk=session.id;
+  showPage(dest||'caisse-detail');
 }
 
+/* Quitter une caisse dont la séance est ouverte : proposer la clôture */
+async function caisseQuitterGarde(page){
+  if(window._pageCourante!=='caisse-detail'||page==='caisse-detail') return false;
+  const c=window._caisseDetailCache, ses=c&&c.session;
+  if(!ses||ses.statut!=='ouverte'||window._caisseQuitteOk===ses.id) return false;
+  const mv=c.mvts||[];
+  const solde=(+ses.fond_ouverture||0)+mv.filter(m=>m.type==='entree').reduce((t,m)=>t+(+m.montant||0),0)-mv.filter(m=>m.type==='sortie').reduce((t,m)=>t+(+m.montant||0),0);
+  const choix=await new Promise(res=>{
+    window._caisseQuitteRes=res;
+    openModal(`<h3 class="font-bold text-lg mb-2">🔒 Fermer la caisse ?</h3>
+      <p class="text-sm text-gray-600 mb-1">La séance de « ${escapeHtml(c.caisse.nom)} » est toujours ouverte.</p>
+      <p class="text-sm text-gray-500 mb-4">Solde théorique : <b>${money(solde)}</b></p>
+      <p class="text-sm mb-4">Souhaitez-vous clôturer la séance de caisse ?</p>
+      <div class="flex flex-wrap justify-end gap-2">
+        <button class="btn btn-outline" onclick="window._caisseQuitteRes('rester')">Annuler</button>
+        <button class="btn btn-outline" onclick="window._caisseQuitteRes('laisser')">Non, laisser ouverte</button>
+        <button class="btn btn-primary" onclick="window._caisseQuitteRes('cloturer')">Oui, clôturer</button>
+      </div>`);
+    const ov=document.querySelector('#modalRoot .modal-overlay'); if(ov) ov.onclick=e=>{ if(e.target===ov) res('rester'); };
+  });
+  closeModal();
+  if(choix==='laisser'){ window._caisseQuitteOk=ses.id; return false; }
+  if(choix==='cloturer'){ window._apresCloture=page; await caisseOuvrirClotureModal(); }
+  return true;
+}
+window.addEventListener('beforeunload',e=>{
+  const c=window._caisseDetailCache;
+  if(window._pageCourante==='caisse-detail'&&c&&c.session&&c.session.statut==='ouverte'){ e.preventDefault(); e.returnValue=''; }
+});
 /* ============================== INTÉGRATION FACTURES → COMPTABILITÉ ============================== */
 async function comptaFactureDejaComptabilisee(factureId){
   const {data}=await sb.from('compta_ecritures').select('id').eq('source_type','facture').eq('source_id',factureId).eq('journal_code','VE').maybeSingle();
