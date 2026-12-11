@@ -18168,7 +18168,7 @@ PAGE_TO_MODULE['stock-historiques']='Stock';
     if(stock) stock.insertAdjacentElement('afterend',b); else nav.appendChild(b);
   }
 })();
-window._hstStock=window._hstStock||{rows:[],projects:[],page:0,search:'',status:'tous',file:null,loaded:false};
+window._hstStock=window._hstStock||{rows:[],projects:[],page:0,search:'',status:'tous',file:null,loaded:false,selected:[],visibleIds:[]};
 async function hstLoadXlsx(){
   if(window.XLSX) return;
   if(window._hstXlsxPromise) return window._hstXlsxPromise;
@@ -18219,7 +18219,7 @@ function hstAfficher(){
   const q=(H.search||'').toLowerCase();
   const L=H.rows.filter(r=>(H.status==='tous'||r.statut===H.status)&&(!q||[r.libelle_original,r.reference_brouillard,r.source_sheet,r.projets&&r.projets.code,r.projets&&r.projets.libelle].join(' ').toLowerCase().includes(q)));
   const pages=Math.max(1,Math.ceil(L.length/40)); H.page=Math.min(H.page,pages-1);
-  const view=L.slice(H.page*40,(H.page+1)*40);
+  const view=L.slice(H.page*40,(H.page+1)*40); H.visibleIds=view.map(r=>r.id);
   const options=H.projects.map(p=>'<option value="'+hstEsc((p.code?p.code+' — ':'')+p.libelle)+'"></option>').join('');
   el.innerHTML=
     '<div class="flex flex-wrap items-center justify-between gap-3 mb-4"><div><div class="text-xs font-bold uppercase tracking-wider text-purple-700">Analyse chantier</div><h2 class="text-xl font-extrabold">Consommations historiques de stock</h2><p class="text-sm text-gray-500">Registre analytique du brouillard — indépendant des mouvements physiques de stock.</p></div><button class="btn btn-outline" onclick="hstCharger(true).then(hstAfficher)">↻ Actualiser</button></div>'+
@@ -18234,15 +18234,47 @@ function hstAfficher(){
     '<div class="card p-4"><div class="flex flex-wrap gap-2 items-center justify-between mb-3"><div class="font-bold">Affectation et valorisation</div><div class="text-xs text-gray-500">Sélectionnez un chantier, confirmez la quantité et saisissez le prix unitaire ; les coûts sont répercutés dans l’état des dépenses.</div></div>'+
       '<div class="flex flex-wrap gap-2 mb-3"><input class="max-w-sm" placeholder="Rechercher un matériel, client, n° brouillard…" value="'+hstEsc(H.search)+'" onchange="window._hstStock.search=this.value;window._hstStock.page=0;hstAfficher()">'+
       '<select class="max-w-xs" onchange="window._hstStock.status=this.value;window._hstStock.page=0;hstAfficher()">'+[['tous','Tous les statuts'],['a_affecter','À affecter'],['a_valoriser','À valoriser'],['a_confirmer','À confirmer'],['affecte','Affecté et valorisé']].map(x=>'<option value="'+x[0]+'" '+(H.status===x[0]?'selected':'')+'>'+x[1]+'</option>').join('')+'</select></div>'+
+      '<div class="flex flex-wrap gap-2 items-center mb-3"><input id="hstBulkProject" list="hstProjectsList" class="max-w-md" placeholder="Chantier à appliquer aux lignes cochées"><button class="btn btn-primary text-xs" onclick="hstAffecterSelection()" '+(H.selected.length?'':'disabled')+'>Affecter la sélection</button><span class="text-xs text-gray-500">'+H.selected.length+' ligne(s) cochée(s) · sélection sur la page affichée</span></div>'+
       '<datalist id="hstProjectsList">'+options+'</datalist>'+
-      '<div class="overflow-x-auto"><table><thead><tr><th>Date / brouillard</th><th>Matériel / bénéficiaire</th><th>Qté</th><th>Chantier</th><th>Prix unitaire</th><th>État</th></tr></thead><tbody>'+
-      (view.map(r=>'<tr><td class="text-xs whitespace-nowrap">'+hstEsc(r.date_mouvement||'—')+'<br><span class="text-gray-400">N° '+hstEsc(r.reference_brouillard||'—')+'</span></td>'+
+      '<div class="overflow-x-auto"><table><thead><tr><th><input type="checkbox" style="width:auto" '+(H.visibleIds.length&&H.visibleIds.every(id=>H.selected.includes(id))?'checked':'')+' onchange="hstSelectPage(this.checked)"></th><th>Date / brouillard</th><th>Matériel / bénéficiaire</th><th>Qté</th><th>Chantier</th><th>Prix unitaire</th><th>État</th></tr></thead><tbody>'+
+      (view.map(r=>'<tr><td><input type="checkbox" style="width:auto" '+(H.selected.includes(r.id)?'checked':'')+' onchange="hstSelectOne(&quot;'+r.id+'&quot;,this.checked)"></td><td class="text-xs whitespace-nowrap">'+hstEsc(r.date_mouvement||'—')+'<br><span class="text-gray-400">N° '+hstEsc(r.reference_brouillard||'—')+'</span></td>'+
         '<td class="text-xs min-w-56"><div class="font-semibold">'+hstEsc(r.libelle_original)+'</div><div class="text-gray-400">'+hstEsc(r.source_sheet)+' · ligne '+hstEsc(r.source_row)+'</div></td>'+
         '<td class="min-w-24"><input type="number" min="0.001" step="any" style="width:88px" value="'+(r.quantite==null?'':hstEsc(r.quantite))+'" onchange="hstQuantite(&quot;'+r.id+'&quot;,this.value)"><label class="text-xs text-gray-500 flex items-center gap-1 mt-1"><input type="checkbox" style="width:auto" '+(r.quantite_confirmee?'checked':'')+' onchange="hstConfirmerQuantite(&quot;'+r.id+'&quot;,this.checked)"> confirmée</label></td>'+
         '<td class="min-w-64"><input list="hstProjectsList" placeholder="Code ou nom du chantier" value="'+hstEsc(r.projets?((r.projets.code?r.projets.code+' — ':'')+r.projets.libelle):'')+'" onchange="hstProjet(&quot;'+r.id+'&quot;,this.value)" style="min-width:230px"><div class="text-xs text-gray-400 mt-1">'+(r.projet_id?'Affecté':'Non affecté')+'</div></td>'+
         '<td class="min-w-32"><input type="number" min="0" step="any" placeholder="FCFA" style="width:120px" value="'+(r.prix_unitaire==null?'':hstEsc(r.prix_unitaire))+'" onchange="hstPrix(&quot;'+r.id+'&quot;,this.value)"></td>'+
         '<td><span class="badge '+(r.statut==='affecte'?'bg-green-100 text-green-700':r.statut==='a_affecter'?'bg-amber-100 text-amber-700':'bg-orange-100 text-orange-700')+'">'+({a_affecter:'À affecter',a_valoriser:'À valoriser',a_confirmer:'À confirmer',affecte:'Affecté'}[r.statut]||r.statut)+'</span></td></tr>').join('')||'<tr><td colspan="6" class="text-center text-gray-400 p-6">Aucune ligne pour ce filtre. Importez le classeur pour commencer.</td></tr>')+
       '</tbody></table></div><div class="flex items-center justify-between mt-3 text-xs text-gray-500"><span>'+L.length.toLocaleString('fr-FR')+' ligne(s) · page '+(H.page+1)+' / '+pages+'</span><span><button class="btn btn-outline text-xs" '+(H.page?'':'disabled')+' onclick="window._hstStock.page--;hstAfficher()">‹ Précédente</button> <button class="btn btn-outline text-xs" '+(H.page<pages-1?'':'disabled')+' onclick="window._hstStock.page++;hstAfficher()">Suivante ›</button></span></div></div>';
+}
+function hstSelectOne(id,checked){
+  const H=window._hstStock;
+  H.selected=checked?[...new Set([...(H.selected||[]),id])]:(H.selected||[]).filter(x=>x!==id);
+  hstAfficher();
+}
+function hstSelectPage(checked){
+  const H=window._hstStock, ids=H.visibleIds||[];
+  H.selected=checked?[...new Set([...(H.selected||[]),...ids])]:(H.selected||[]).filter(x=>!ids.includes(x));
+  hstAfficher();
+}
+async function hstAffecterSelection(){
+  const H=window._hstStock, input=document.getElementById('hstBulkProject');
+  const txt=(input&&input.value||'').trim();
+  const p=H.projects.find(x=>[x.code||'',(x.code?x.code+' — ':'')+x.libelle,x.libelle||''].some(v=>v.toLowerCase()===txt.toLowerCase()));
+  if(!p){toast('Choisissez un chantier proposé dans la liste.','error');return;}
+  const ids=(H.selected||[]).filter(id=>H.rows.some(r=>r.id===id));
+  if(!ids.length){toast('Cochez au moins une ligne.','error');return;}
+  const groupes={};
+  ids.forEach(id=>{
+    const r=H.rows.find(x=>x.id===id);
+    const st=(!r.quantite_confirmee||r.quantite==null)?'a_confirmer':(r.prix_unitaire==null?'a_valoriser':'affecte');
+    (groupes[st]=groupes[st]||[]).push(id);
+  });
+  for(const [statut,liste] of Object.entries(groupes)){
+    const {error}=await sb.from('consommations_stock_historiques').update({projet_id:p.id,statut:statut,updated_at:new Date().toISOString()}).in('id',liste);
+    if(error){toast(error.message,'error');return;}
+  }
+  H.selected=[];H.loaded=false;
+  await hstCharger(true);hstAfficher();
+  toast(ids.length+' ligne(s) affectée(s) à '+(p.code||p.libelle)+'.');
 }
 function hstFichierChoisi(file){
   const H=window._hstStock; H.file=file;
