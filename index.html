@@ -89,7 +89,7 @@ if(!window.SB_CFG||!window.SB_CFG.SUPABASE_URL||/VOTRE-PROJET/.test(window.SB_CF
   #pageContent{max-width:100%;overflow-x:clip}
   .page-card,.page-card form,.page-card .field,.page-card .grid>*{min-width:0;max-width:100%}
   .page-card textarea,.page-card input,.page-card select{max-width:100%;box-sizing:border-box}
-  @media (max-width:639px){.page-card{padding:14px}}
+  @media (max-width:639px){.page-card{padding:14px}.modal-box [style*="min-width"]{min-width:0!important}.modal-box .p-5{padding:14px}.modal-box table{display:block;overflow-x:auto;max-width:100%}}
   .page-card h2{font-size:16px;font-weight:800;color:#3b2170;display:flex;align-items:center;gap:8px}
   .page-card .divider{border-top:1px solid #e5e7eb;margin:14px 0 20px}
   .field label{font-size:11px;font-weight:700;color:#6b7280;display:block;margin-bottom:4px}
@@ -1547,7 +1547,7 @@ function vcEtat(corps,L){
   const r=vcCalcEtat(L); window._vcEtat=r;
   corps.innerHTML=`${vcFiltresHtml(L,'etat')}
     <div class="flex flex-wrap justify-between items-center gap-2 mb-2"><div class="text-sm text-gray-500">Période du <b>${fmtDate(window._vc.du)}</b> au <b>${fmtDate(window._vc.au)}</b> — soumissions datées à la demande, décisions datées au jour de la décision ; « en attente » = situation actuelle.</div>
-      <div class="flex gap-2"><button class="btn btn-outline text-sm" onclick="vcImprimer()">🖨 Imprimer l'état</button><button class="btn btn-outline text-sm" onclick="vcEnvoyer()">📤 WhatsApp / e-mail</button><button class="btn btn-outline text-sm" onclick="vcExporterCsv()">📊 Excel</button></div></div>
+      <div class="flex flex-wrap gap-2"><button class="btn btn-outline text-sm" onclick="vcImprimer()">🖨 Imprimer l'état</button><button class="btn btn-outline text-sm" onclick="vcEnvoyer()">📤 WhatsApp / e-mail</button><button class="btn btn-outline text-sm" onclick="vcExporterCsv()">📊 Excel</button></div></div>
     <div class="card overflow-x-auto mb-4"><div class="p-3 font-bold">Synthèse par type de validation</div>${vcEtatTableHtml(r)}</div>
     <div class="card overflow-x-auto mb-4"><div class="p-3 font-bold">Par valideur</div>${vcValideursHtml(r)}</div>
     <div class="card overflow-x-auto"><div class="p-3 font-bold">Détail des décisions de la période (${r.decides.length})</div>${vcTable(r.decides.slice().sort((a,b)=>(b.date_decision||'').localeCompare(a.date_decision||'')),{decision:true,vide:'Aucune décision sur la période.'})}</div>`;
@@ -4010,7 +4010,7 @@ async function prevBudgetRender(){
     </div>
     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
       <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" style="width:15px;height:15px" ${B.avecRegl?'checked':''} onchange="window._prevBudget.avecRegl=this.checked;prevBudgetRender()"> Inclure les règlements de tiers dans le budget</label>
-      <div class="flex gap-2"><button class="btn btn-outline" onclick="prevBudgetEnregistrer()" title="Réservé aux validateurs Caisse">💾 Enregistrer le budget ${pbMoisLib(B.mois)}</button><button class="btn btn-primary" onclick="prevBudgetCreerModal()">📅 Créer les prévisions</button></div>
+      <div class="flex flex-wrap gap-2"><button class="btn btn-outline" onclick="prevBudgetEnregistrer()" title="Réservé aux validateurs Caisse">💾 Enregistrer le budget ${pbMoisLib(B.mois)}</button><button class="btn btn-primary" onclick="prevBudgetCreerModal()">📅 Créer les prévisions</button></div>
     </div>
     ${D.nonClasse.n?`<div class="text-xs bg-amber-50 text-amber-800 border border-amber-200 rounded-lg px-3 py-2 mb-3">⚠️ ${D.nonClasse.n} sortie(s) non ventilée(s) (${money(D.nonClasse.montant)}) sur la période : leur type est incertain. <button class="underline font-semibold" onclick="window._compta.cycleView='ventilation_caisse';showPage('comptabilite')">Ventiler maintenant →</button></div>`:''}
     <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
@@ -4639,7 +4639,7 @@ async function validRattOuvrir(off){
       <td class="whitespace-nowrap"><button class="btn btn-outline text-xs" title="Rattacher" onclick="validRattAppliquer('${r.mouvement_id}')">✔</button> <button class="btn btn-outline text-xs" title="Ignorer" onclick="document.getElementById('vr_${r.mouvement_id}').remove()">✖</button></td></tr>`).join('')||'<tr><td colspan="5" class="text-center text-gray-400 p-3">Aucune proposition restante.</td></tr>'}
     </tbody></table></div>
     <div class="flex justify-between gap-2 mt-3"><button class="btn btn-outline" onclick="closeModal()">Fermer</button>
-      <span class="flex gap-2">${V.off>0?`<button class="btn btn-outline" onclick="validRattOuvrir(${Math.max(0,V.off-30)})">← Précédents</button>`:''}${V.off+30<V.total?`<button class="btn btn-outline" onclick="validRattOuvrir(${V.off+30})">Suivants →</button>`:''}
+      <span class="flex flex-wrap gap-2">${V.off>0?`<button class="btn btn-outline" onclick="validRattOuvrir(${Math.max(0,V.off-30)})">← Précédents</button>`:''}${V.off+30<V.total?`<button class="btn btn-outline" onclick="validRattOuvrir(${V.off+30})">Suivants →</button>`:''}
       <button class="btn btn-primary" onclick="validRattToutes()">✔ Valider la page</button></span></div>`);
 }
 /* Historiques à vérifier : mouvements déjà rattachés (avant le suivi de source) dont le lien est douteux — voir sql/caisse_historiques_a_verifier.sql */
@@ -13537,7 +13537,7 @@ async function renderCaisse(el){
   el.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
       <div><h2>💰 Caisse</h2><p class="text-xs text-gray-500">Ouverture/clôture · Bons d'entrée & de sortie · Transferts · Brouillard de caisse · Ventilation comptable.</p></div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button class="btn btn-outline" onclick="showPage('caisse-brouillard')">📖 Brouillard de caisse</button>
         <button class="btn btn-outline" onclick="showPage('caisse-previsions')">📅 Prévisions de dépenses</button>
         <button class="btn btn-outline" onclick="caisseOuvrirVentilation()">📒 Ventilation${aVentiler.length?` (${aVentiler.length})`:''}</button>
@@ -14423,7 +14423,7 @@ async function renderStockDepots(el){
   el.innerHTML=`
     <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
       <p class="text-sm text-gray-500 max-w-2xl">Chaque dépôt a son propre stock. Chaque point de vente est affilié à un dépôt : c'est de là que sort la marchandise vendue au comptoir.</p>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
         <button class="btn btn-outline" onclick="showPage('stock-transferts')">⇄ Transferts</button>
         <button class="btn btn-outline" onclick="openDepotModal()">+ Dépôt</button>
         <button class="btn btn-primary" onclick="openPointVenteModal()">+ Point de vente</button>
@@ -16724,7 +16724,7 @@ function ouvrirCompteModal(id){
       <div class="field"><label>Téléphone</label>${fieldWrap('📞',`<input id="cpTel" value="${escapeHtml(p.telephone||'')}">`)}</div>
       <div class="field"><label>E-mail (facultatif)</label>${fieldWrap('✉️',`<input id="cpEmail" type="email" value="${escapeHtml(p.email||'')}" placeholder="Permet aussi de se connecter par e-mail">`)}</div>
       ${p.id?'':`<div class="field sm:col-span-2"><label>Mot de passe provisoire *</label>
-        <div class="flex gap-2">${fieldWrap('🔑',`<input id="cpMdp" value="${mdp}" autocomplete="off">`)}<button type="button" class="btn btn-outline text-xs" onclick="document.getElementById('cpMdp').value=genererMotDePasseProvisoire()">🎲 Générer</button></div>
+        <div class="flex flex-wrap gap-2">${fieldWrap('🔑',`<input id="cpMdp" value="${mdp}" autocomplete="off">`)}<button type="button" class="btn btn-outline text-xs" onclick="document.getElementById('cpMdp').value=genererMotDePasseProvisoire()">🎲 Générer</button></div>
         <div class="text-xs text-gray-400 mt-1">${POLITIQUE_MDP_TEXTE}. À communiquer en main propre.</div></div>`}
     </div>
     <div class="flex justify-end gap-2 mt-4"><button class="btn btn-outline" onclick="closeModal()">Annuler</button><button class="btn btn-primary" id="cpBtn" onclick="enregistrerCompte('${p.id||''}')">${p.id?'Enregistrer':'Créer le compte'}</button></div>`);
@@ -16750,7 +16750,7 @@ function ouvrirReinitMdpModal(id){
   openModal(`
     <h3 class="font-bold text-lg mb-1">🔑 Réinitialiser le mot de passe</h3>
     <p class="text-sm text-gray-500 mb-4">${escapeHtml(p.nom_complet||'')} (${escapeHtml(p.login||'')}) devra le changer à sa prochaine connexion. Un compte bloqué après trop de tentatives est aussi débloqué.</p>
-    <div class="flex gap-2">${fieldWrap('🔑',`<input id="rmMdp" value="${genererMotDePasseProvisoire()}" autocomplete="off">`)}<button type="button" class="btn btn-outline text-xs" onclick="document.getElementById('rmMdp').value=genererMotDePasseProvisoire()">🎲</button></div>
+    <div class="flex flex-wrap gap-2">${fieldWrap('🔑',`<input id="rmMdp" value="${genererMotDePasseProvisoire()}" autocomplete="off">`)}<button type="button" class="btn btn-outline text-xs" onclick="document.getElementById('rmMdp').value=genererMotDePasseProvisoire()">🎲</button></div>
     <div class="text-xs text-gray-400 mt-1 mb-4">${POLITIQUE_MDP_TEXTE}.</div>
     <div class="flex justify-end gap-2"><button class="btn btn-outline" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="reinitialiserMotDePasse('${id}')">Réinitialiser</button></div>`);
 }
@@ -16861,7 +16861,7 @@ async function rbacRenderRolesTab(host){
           </div>
           <p class="text-xs text-gray-500 mb-2">${escapeHtml(r.description||'')}</p>
           <div class="text-xs text-gray-500 mb-3">Niveau ${r.niveau} · ${nbModules} module(s) · ${nbUtilisateursParRole[r.id]||0} utilisateur(s) · Plafond ${r.plafond_validation==null?'illimité':money(r.plafond_validation)}</div>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             ${admin?`<button class="btn btn-outline btn-sm" onclick="rbacOuvrirRoleModal('${r.id}')">✏️ Modifier</button>`:''}
             ${admin?`<button class="btn btn-outline btn-sm" onclick="rbacOuvrirRoleModal('${r.id}',true)">📋 Dupliquer</button>`:''}
             ${admin && !r.est_systeme?`<button class="btn btn-outline btn-sm text-red-600" onclick="rbacSupprimerRole('${r.id}')">🗑️</button>`:''}
