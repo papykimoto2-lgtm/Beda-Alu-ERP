@@ -15831,8 +15831,8 @@ function ticketZHtml(z,meta){
       ${L('+ Autres entrées',m(c.autresE))}${L('− Autres sorties',m(c.autresS))}${L('= Solde théorique',m(c.theorique),true)}
       ${c.compte!=null&&!c.ouvertes?L('Espèces comptées',m(c.compte))+L('Écart',(c.ecart>0?'+':'')+m(c.ecart),true):L('Comptage',c.seances?'séance ouverte':'aucune séance')}
       ${Math.abs(c.ecartRappro||0)>=1?L('⚠ Écart ventes ↔ caisse',m(c.ecartRappro)):''}</table>`:''}
-    ${(z.articles||[]).length?`<hr><div class="tz-s">ARTICLES LES PLUS VENDUS</div><table>${z.articles.map(a=>L(`${escapeHtml(a.d)} × ${fmtQte(a.q)}`,m(a.ca))).join('')}</table>`:''}
-    ${(z.vendeurs||[]).length>1?`<hr><div class="tz-s">PAR VENDEUR</div><table>${z.vendeurs.map(v=>L(`${escapeHtml(v.n)} (${v.nb})`,m(v.ca))).join('')}</table>`:''}
+    ${(z.articles||[]).length?`<hr><div class="tz-s">ARTICLES LES PLUS VENDUS</div><table>${z.articles.map(a=>L(`${escapeHtml(a.d)} × ${fmtQte(a.q)}`,m(a.ca))).join('')}${L(`SOUS-TOTAL (${z.articles.length})`,m(z.articles.reduce((t,a)=>t+(+a.ca||0),0)),true)}</table>`:''}
+    ${(z.vendeurs||[]).length>1?`<hr><div class="tz-s">PAR VENDEUR</div><table>${z.vendeurs.map(v=>L(`${escapeHtml(v.n)} (${v.nb})`,m(v.ca))).join('')}${L(`TOTAL (${z.vendeurs.reduce((t,v)=>t+(+v.nb||0),0)})`,m(z.vendeurs.reduce((t,v)=>t+(+v.ca||0),0)),true)}</table>`:''}
     ${meta.gt!=null?`<hr><table>${L('GRAND TOTAL PERPÉTUEL',m(meta.gt),true)}</table>`:''}
     ${meta.x?`<hr><div class="tz-c">Lecture intermédiaire : ne clôture pas la journée.</div>`:''}
     <hr><div style="display:flex;justify-content:space-between;margin-top:18px"><span>Caissier</span><span>Responsable</span></div><div style="height:28px"></div>
