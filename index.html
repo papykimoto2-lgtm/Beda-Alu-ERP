@@ -16006,7 +16006,8 @@ async function renderComptoirVentes(el){
             ${v.statut==='validee'&&v.fne_statut!=='certifiee'?`<button class="text-xs font-semibold text-amber-700 mr-2" onclick="openFneModal('${v.id}')">🏛️ ${v.fne_statut?'Certifier':'FNE'}</button>`:''}
             ${v.statut==='validee'?`<button class="text-xs font-semibold text-red-600" onclick="annulerVenteComptoir('${v.id}')">✕ Annuler</button>`:''}
           </td></tr>`;
-      }).join('')||'<tr><td colspan="11" class="text-center text-gray-400 p-6">Aucune vente sur la période.</td></tr>'}</tbody></table>
+      }).join('')||'<tr><td colspan="11" class="text-center text-gray-400 p-6">Aucune vente sur la période.</td></tr>'}</tbody>
+      ${valides.length?`<tfoot><tr style="background:#ede9fe;font-weight:800"><td colspan="4">TOTAL — ${valides.length} vente(s) validée(s)${(ventes||[]).length>valides.length?` <span class="text-xs font-normal text-gray-500">(${(ventes||[]).length-valides.length} annulée(s) exclue(s))</span>`:''}</td><td class="text-right">${valides.reduce((t,v)=>t+(v.ventes_comptoir_lignes||[]).reduce((u,l)=>u+(+l.quantite||0),0),0)}</td><td></td><td class="text-right">${money(ca)}</td><td class="text-right" style="color:${ca-cout<0?'#dc2626':'#059669'}">${money(ca-cout)}</td><td colspan="3"></td></tr></tfoot>`:''}</table>
     </div>`;
 }
 async function annulerVenteComptoir(id){
