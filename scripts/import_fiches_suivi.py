@@ -26,7 +26,7 @@ except ImportError:
 
 SRC_PROJET = "Import FICHE_DE_SUIVI_CHANTIER 2021-2022 (complément)"
 SRC_MAT = "Import fiches 2021-2022 (complément)"
-IGNORER_FEUILLE = re.compile(r"^(feuil\d*|avoir|.*\btotal\b.*|point vitre.*|statut.*)$", re.I)
+IGNORER_FEUILLE = re.compile(r"^(feuil\d*|avoir|liste des chantiers|.*\btotal\b.*|point vitre.*|statut.*)$", re.I)
 STATUTS = {  # variantes → forme déjà utilisée en base
     "PAYE EN ESPECE": "PAYE EN ESPECES", "PAYE EN ESPECES": "PAYE EN ESPECES", "PAYE EN ESPACE": "PAYE EN ESPECES",
     "PAYER EN ESPECE": "PAYE EN ESPECES", "PAYE PAR ESPECE": "PAYE EN ESPECES", "PAYE": "PAYE",
@@ -67,10 +67,39 @@ def nf_norm(s):
     return re.sub(r"\D", "", s or "").lstrip("0")
 
 
+def _h(v):
+    return re.sub(r"\s+", " ", str(v or "")).strip().upper()
+
+
+def detecter_colonnes(ws):
+    """Colonnes par en-tête (le fichier a ≥ 5 mises en page). P.U est toujours juste avant MT."""
+    for i, r in enumerate(ws.iter_rows(min_row=1, max_row=40, values_only=True), 1):
+        h = [_h(v) for v in r]
+        qh = next((x for x in ("QTE", "QT") if x in h), None)
+        if qh and "MT" in h:
+            q, mt = h.index(qh), h.index("MT")
+            pu = mt - 1
+            txt = list(range(q + 1, pu))
+            frs = next((j for j in txt if re.search(r"FRS|FSRS|FOURN", h[j])), None)
+            if frs is None and len(txt) >= 2:
+                frs = txt[-1]
+            des = [j for j in txt if j != frs]
+            idx = lambda pre: next((j for j, x in enumerate(h) if j > mt and x.startswith(pre)), None)
+            li = next((j for j, x in enumerate(h) if j > mt and x in ("LIVRAISON", "STATUT") and j != idx("STATUT")), None)
+            return dict(row=i, q=q, mt=mt, pu=pu, des=des, frs=frs, st=idx("STATUT"), dp=idx("DATE"), li=li)
+    return None
+
+
 def lire_lignes(ws):
+    c = detecter_colonnes(ws)
+    if c is None:
+        return []
+    g = lambda r, j: r[j] if j is not None and j < len(r) else None
     L = []
-    for r in ws.iter_rows(min_row=2, values_only=True):
-        a, q, d, f, pu, mt, st, dp, li = (list(r) + [None] * 9)[:9]
+    for r in ws.iter_rows(min_row=c["row"] + 1, values_only=True):
+        q, pu, mt = g(r, c["q"]), g(r, c["pu"]), g(r, c["mt"])
+        d = next((r[j] for j in reversed(c["des"]) if j < len(r) and r[j] is not None and str(r[j]).strip()), None)
+        f, st, dp, li = g(r, c["frs"]), g(r, c["st"]), g(r, c["dp"]), g(r, c["li"])
         if d is None:
             continue
         des = str(d).strip()
