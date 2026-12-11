@@ -3902,7 +3902,7 @@ function prevTableHtml(L,caisses){
       <td class="whitespace-nowrap">${prevPeutDecider(x)?`<button class="btn btn-primary text-xs" onclick="prevDecider('${x.id}','valider')">✅ Valider</button> <button class="btn btn-outline text-xs" onclick="prevDecider('${x.id}','rejeter')">✖ Rejeter</button>`:''}
         ${x.statut==='en_attente'&&x.demande_par===CURRENT_USER?.id?`<button class="btn btn-outline text-xs" onclick="prevAnnuler('${x.id}')">Annuler</button>`:''}
         ${x.statut==='validee'?`<button class="btn btn-primary text-xs" onclick="prevDecaisserModal('${x.id}')">💵 Décaisser</button>`:''}</td></tr>`; }).join('')}
-  </tbody></table></div>`;
+  </tbody><tfoot><tr style="background:#ede9fe;font-weight:800"><td colspan="5" class="text-right">TOTAL — ${L.length} prévision(s)</td><td class="text-right whitespace-nowrap">${money(L.reduce((t,x)=>t+(+x.montant||0),0))}</td><td colspan="4"></td></tr></tfoot></table></div>`;
 }
 async function renderCaissePrevisions(el){
   const [{data,error},{data:caisses}]=await Promise.all([sb.from('caisse_previsions').select('*').order('date_prevue',{ascending:true}).limit(500),sb.from('caisses').select('id,nom')]);
