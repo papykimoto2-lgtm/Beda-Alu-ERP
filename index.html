@@ -1287,7 +1287,179 @@ async function imprimerBonDemande(id){
     <tr><td>Demandé par</td><td>${escapeHtml(d.demande_nom||'')} — ${new Date(d.demande_le).toLocaleString('fr-FR')}</td></tr></table>
     <div class="ok">✅ Validé par <b>${escapeHtml(d.decide_nom||'')}</b> le ${new Date(d.decide_le).toLocaleString('fr-FR')}${d.decaisse_le?` · fonds remis le ${new Date(d.decaisse_le).toLocaleString('fr-FR')}`:''}</div>
     <div class="sig"><div>Le demandeur</div><div>Visa DG / validateur</div><div>${d.type==='entree'?'Le déposant':'Le bénéficiaire'}</div></div>
-    <script>window.onload=function(){window.print();}<\/script></body></html>`);
+    <script>window.onload=function(){window.print();}<\/script><script>
+/* ===== Consommations historiques de stock par chantier ===== */
+PAGE_TITLES['stock-historiques']='Stock — Consommations historiques par chantier';
+PAGE_RENDERERS['stock-historiques']=renderStockHistoriques;
+PAGE_TO_MODULE['stock-historiques']='Stock';
+(function(){
+  const nav=document.getElementById('sidebarNav');
+  if(nav&&!nav.querySelector('[data-page="stock-historiques"]')){
+    const b=document.createElement('button');
+    b.className='nav-item w-full text-left px-3 py-2.5 rounded-lg';
+    b.dataset.page='stock-historiques'; b.dataset.module='Stock';
+    b.innerHTML='🧾 <span>Consommations historiques</span>';
+    b.onclick=()=>showPage('stock-historiques');
+    const stock=nav.querySelector('[data-page="stock-dashboard"]');
+    if(stock) stock.insertAdjacentElement('afterend',b); else nav.appendChild(b);
+  }
+})();
+window._hstStock=window._hstStock||{rows:[],projects:[],page:0,search:'',status:'tous',file:null,loaded:false};
+async function hstLoadXlsx(){
+  if(window.XLSX) return;
+  if(window._hstXlsxPromise) return window._hstXlsxPromise;
+  window._hstXlsxPromise=new Promise((resolve,reject)=>{
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    s.onload=resolve; s.onerror=()=>reject(new Error('Impossible de charger le lecteur Excel.'));
+    document.head.appendChild(s);
+  });
+  return window._hstXlsxPromise;
+}
+function hstEsc(v){return escapeHtml(v==null?'':String(v));}
+function hstDate(v){
+  if(v instanceof Date&&!isNaN(v)) return v.toISOString().slice(0,10);
+  const s=String(v??'').trim();
+  if(!s) return null;
+  if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10);
+  const m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  if(m) return m[3]+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[1]).padStart(2,'0');
+  const d=new Date(s); return isNaN(d)?null:d.toISOString().slice(0,10);
+}
+function hstNum(v){
+  if(v===null||v===undefined||String(v).trim()==='') return null;
+  const n=Number(String(v).replace(/\s/g,'').replace(',','.'));
+  return Number.isFinite(n)?n:null;
+}
+async function hstCharger(force){
+  const H=window._hstStock;
+  if(H.loaded&&!force) return H;
+  const [rr,pp]=await Promise.all([
+    lireToutesLesPages(sb.from('consommations_stock_historiques').select('*,projets(code,libelle)').order('date_mouvement',{ascending:false}).order('source_row',{ascending:false})),
+    lireToutesLesPages(sb.from('projets').select('id,code,libelle,date_debut,date_fin').order('code'))
+  ]);
+  if(rr.error) throw rr.error;
+  if(pp.error) throw pp.error;
+  H.rows=rr.data||[]; H.projects=pp.data||[]; H.loaded=true;
+  return H;
+}
+async function renderStockHistoriques(el){
+  el.innerHTML='<div class="card p-6 text-sm text-gray-500">Chargement des consommations historiques…</div>';
+  try{await hstCharger(true);hstAfficher();}
+  catch(e){el.innerHTML='<div class="card p-5 text-red-600">Impossible de charger le registre : '+hstEsc(e.message||e)+'</div>';}
+}
+function hstAfficher(){
+  const H=window._hstStock, el=document.getElementById('pageContent'); if(!el)return;
+  const total=H.rows.length, affectees=H.rows.filter(r=>r.projet_id).length;
+  const aValoriser=H.rows.filter(r=>r.projet_id&&(!r.prix_unitaire||!r.quantite_confirmee||!r.quantite)).length;
+  const q=(H.search||'').toLowerCase();
+  const L=H.rows.filter(r=>(H.status==='tous'||r.statut===H.status)&&(!q||[r.libelle_original,r.reference_brouillard,r.source_sheet,r.projets?.code,r.projets?.libelle].join(' ').toLowerCase().includes(q)));
+  const pages=Math.max(1,Math.ceil(L.length/40)); H.page=Math.min(H.page,pages-1);
+  const view=L.slice(H.page*40,(H.page+1)*40);
+  const options=H.projects.map(p=>'<option value="'+hstEsc((p.code?p.code+' — ':'')+p.libelle)+'"></option>').join('');
+  const money=v=>v==null?'—':Number(v).toLocaleString('fr-FR',{maximumFractionDigits:2})+' FCFA';
+  el.innerHTML=
+    '<div class="flex flex-wrap items-center justify-between gap-3 mb-4"><div><div class="text-xs font-bold uppercase tracking-wider text-purple-700">Analyse chantier</div><h2 class="text-xl font-extrabold">Consommations historiques de stock</h2><p class="text-sm text-gray-500">Registre analytique du brouillard — indépendant des mouvements physiques de stock.</p></div><button class="btn btn-outline" onclick="hstCharger(true).then(hstAfficher)">↻ Actualiser</button></div>'+
+    '<div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">'+
+      '<div class="card p-4"><div class="text-xs text-gray-500">Lignes importées</div><div class="text-2xl font-extrabold">'+total.toLocaleString('fr-FR')+'</div></div>'+
+      '<div class="card p-4"><div class="text-xs text-gray-500">Affectées à un chantier</div><div class="text-2xl font-extrabold text-emerald-700">'+affectees.toLocaleString('fr-FR')+'</div></div>'+
+      '<div class="card p-4"><div class="text-xs text-gray-500">À affecter</div><div class="text-2xl font-extrabold text-amber-700">'+(total-affectees).toLocaleString('fr-FR')+'</div></div>'+
+      '<div class="card p-4"><div class="text-xs text-gray-500">À valoriser / confirmer</div><div class="text-2xl font-extrabold text-orange-700">'+aValoriser.toLocaleString('fr-FR')+'</div></div>'+
+    '</div>'+
+    '<div class="card p-4 mb-4"><div class="font-bold mb-1">Importer le brouillard préparé</div><p class="text-xs text-gray-500 mb-3">Sélectionnez le classeur Excel préparé, avec l’onglet « Import historique ». Les lignes déjà importées ne seront pas dupliquées et les affectations existantes seront préservées.</p>'+
+      '<div class="flex flex-wrap items-center gap-2"><input id="hstFile" type="file" accept=".xlsx,.xls" class="max-w-sm text-sm" onchange="hstFichierChoisi(this.files[0])"><button id="hstImportBtn" class="btn btn-primary" onclick="hstImporter()" disabled>⬆ Importer les consommations</button><span id="hstImportInfo" class="text-xs text-gray-500"></span></div><div id="hstImportResult" class="text-sm mt-2"></div></div>'+
+    '<div class="card p-4"><div class="flex flex-wrap gap-2 items-center justify-between mb-3"><div class="font-bold">Affectation et valorisation</div><div class="text-xs text-gray-500">Sélectionnez un chantier, une quantité et un prix unitaire ; les coûts sont répercutés dans l’état des dépenses.</div></div>'+
+      '<div class="flex flex-wrap gap-2 mb-3"><input class="max-w-sm" placeholder="Rechercher un matériel, client, n° brouillard…" value="'+hstEsc(H.search)+'" oninput="window._hstStock.search=this.value;window._hstStock.page=0;hstAfficher()">'+
+      '<select class="max-w-xs" onchange="window._hstStock.status=this.value;window._hstStock.page=0;hstAfficher()">'+[['tous','Tous les statuts'],['a_affecter','À affecter'],['a_valoriser','À valoriser'],['a_confirmer','À confirmer'],['affecte','Affecté et valorisé']].map(x=>'<option value="'+x[0]+'" '+(H.status===x[0]?'selected':'')+'>'+x[1]+'</option>').join('')+'</select></div>'+
+      '<datalist id="hstProjectsList">'+options+'</datalist>'+
+      '<div class="overflow-x-auto"><table><thead><tr><th>Date / brouillard</th><th>Matériel / bénéficiaire</th><th>Qté</th><th>Chantier</th><th>Prix unitaire</th><th>État</th></tr></thead><tbody>'+
+      (view.map(r=>'<tr><td class="text-xs whitespace-nowrap">'+hstEsc(r.date_mouvement||'—')+'<br><span class="text-gray-400">N° '+hstEsc(r.reference_brouillard||'—')+'</span></td>'+
+        '<td class="text-xs min-w-56"><div class="font-semibold">'+hstEsc(r.libelle_original)+'</div><div class="text-gray-400">'+hstEsc(r.source_sheet)+' · ligne '+hstEsc(r.source_row)+'</div></td>'+
+        '<td class="min-w-24"><input type="number" min="0.001" step="any" style="width:88px" value="'+(r.quantite==null?'':hstEsc(r.quantite))+'" onchange="hstQuantite(\''+r.id+'\',this.value)"><label class="text-xs text-gray-500 flex items-center gap-1 mt-1"><input type="checkbox" style="width:auto" '+(r.quantite_confirmee?'checked':'')+' onchange="hstConfirmerQuantite(\''+r.id+'\',this.checked)"> confirmée</label></td>'+
+        '<td class="min-w-64"><input list="hstProjectsList" placeholder="Code ou nom du chantier" value="'+hstEsc(r.projets?((r.projets.code?r.projets.code+' — ':'')+r.projets.libelle):'')+'" onchange="hstProjet(\''+r.id+'\',this.value)" style="min-width:230px"><div class="text-xs text-gray-400 mt-1">'+(r.projet_id?'Affecté':'Non affecté')+'</div></td>'+
+        '<td class="min-w-32"><input type="number" min="0" step="any" placeholder="FCFA" style="width:120px" value="'+(r.prix_unitaire==null?'':hstEsc(r.prix_unitaire))+'" onchange="hstPrix(\''+r.id+'\',this.value)"></td>'+
+        '<td><span class="badge '+(r.statut==='affecte'?'bg-green-100 text-green-700':r.statut==='a_affecter'?'bg-amber-100 text-amber-700':'bg-orange-100 text-orange-700')+'">'+({a_affecter:'À affecter',a_valoriser:'À valoriser',a_confirmer:'À confirmer',affecte:'Affecté'}[r.statut]||r.statut)+'</span></td></tr>').join('')||'<tr><td colspan="6" class="text-center text-gray-400 p-6">Aucune ligne pour ce filtre. Importez le classeur pour commencer.</td></tr>')+
+      '</tbody></table></div><div class="flex items-center justify-between mt-3 text-xs text-gray-500"><span>'+L.length.toLocaleString('fr-FR')+' ligne(s) · page '+(H.page+1)+' / '+pages+'</span><span><button class="btn btn-outline text-xs" '+(H.page?'':'disabled')+' onclick="window._hstStock.page--;hstAfficher()">‹ Précédente</button> <button class="btn btn-outline text-xs" '+(H.page<pages-1?'':'disabled')+' onclick="window._hstStock.page++;hstAfficher()">Suivante ›</button></span></div></div>';
+}
+function hstFichierChoisi(file){
+  const H=window._hstStock; H.file=file;
+  const b=document.getElementById('hstImportBtn'), info=document.getElementById('hstImportInfo');
+  if(b)b.disabled=!file;
+  if(info)info.textContent=file?file.name+' · '+Math.round(file.size/1024)+' Ko':'';
+}
+async function hstImporter(){
+  const H=window._hstStock, file=H.file, res=document.getElementById('hstImportResult'), btn=document.getElementById('hstImportBtn');
+  if(!file){toast('Choisissez le classeur Excel.','error');return;}
+  if(!confirm('Importer les consommations historiques de ce classeur dans Beda Alu ? Les 68 sorties de stock existantes ne seront pas modifiées.'))return;
+  try{
+    if(btn){btn.disabled=true;btn.textContent='Lecture et import…';}
+    res.className='text-sm mt-2 text-gray-500';res.textContent='Lecture du classeur…';
+    await hstLoadXlsx();
+    const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
+    const sheetName=wb.SheetNames.includes('Import historique')?'Import historique':wb.SheetNames[0];
+    const raw=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{defval:null,raw:false});
+    if(!raw.length)throw new Error('Aucune ligne trouvée dans l’onglet « Import historique ».');
+    const projets=H.projects;
+    const lignes=raw.filter(x=>x['Libellé original']).map(x=>{
+      const sourceSheet=String(x['Feuille source']||sheetName),sourceRow=Number(x['Ligne Excel']||0);
+      const code=String(x['Chantier (code)']||'').trim();
+      const p=code?projets.find(z=>String(z.code||'').toLowerCase()===code.toLowerCase()):null;
+      const q=hstNum(x['Quantité extraite']),price=hstNum(x['Prix unitaire historique']);
+      const qok=String(x['Statut quantité']||'').toLowerCase().includes('explicite');
+      const projectId=p?.id||null;
+      const status=!projectId?'a_affecter':(!qok||q==null?'a_confirmer':price==null?'a_valoriser':'affecte');
+      return {source_key:'BROUILLARD_BEDA:'+sourceSheet+':'+sourceRow,source_file:file.name,source_sheet:sourceSheet,source_row:sourceRow,
+        date_mouvement:hstDate(x['Date']),reference_brouillard:x['N° brouillard']==null?null:String(x['N° brouillard']),
+        libelle_original:String(x['Libellé original']).trim(),quantite:q,quantite_confirmee:qok,projet_id:projectId,
+        prix_unitaire:price,statut:status,observation:x['Observation']?String(x['Observation']):null,imported_by:CURRENT_USER.id};
+    });
+    if(!lignes.length)throw new Error('Aucune ligne de consommation exploitable dans cet onglet.');
+    let done=0;
+    for(let i=0;i<lignes.length;i+=200){
+      const lot=lignes.slice(i,i+200);
+      const {error}=await sb.from('consommations_stock_historiques').upsert(lot,{onConflict:'source_key',ignoreDuplicates:true});
+      if(error)throw error;
+      done+=lot.length;res.textContent='Import en cours : '+done.toLocaleString('fr-FR')+' / '+lignes.length.toLocaleString('fr-FR');
+    }
+    H.loaded=false;await hstCharger(true);
+    res.className='text-sm mt-2 text-emerald-700';res.textContent='Import terminé : '+lignes.length.toLocaleString('fr-FR')+' lignes traitées. Les lignes déjà présentes ont été conservées sans écrasement.';
+    toast('Consommations historiques intégrées dans Beda Alu.');hstAfficher();
+  }catch(e){res.className='text-sm mt-2 text-red-600';res.textContent='Import interrompu : '+(e.message||e);toast('Échec de l’import.','error');}
+  finally{if(btn){btn.disabled=false;btn.textContent='⬆ Importer les consommations';}}
+}
+async function hstUpdate(id,patch){
+  patch.updated_at=new Date().toISOString();
+  const {data,error}=await sb.from('consommations_stock_historiques').update(patch).eq('id',id).select('*,projets(code,libelle)').single();
+  if(error){toast(error.message,'error');return null;}
+  const H=window._hstStock,idx=H.rows.findIndex(r=>r.id===id);if(idx>=0)H.rows[idx]=data;
+  hstAfficher();return data;
+}
+async function hstProjet(id,value){
+  const H=window._hstStock,txt=(value||'').trim();
+  let p=null;
+  if(txt)p=H.projects.find(x=>[x.code||'',(x.code?x.code+' — ':'')+x.libelle,x.libelle||''].some(v=>v.toLowerCase()===txt.toLowerCase()));
+  if(txt&&!p){toast('Chantier introuvable. Choisissez une valeur proposée par la liste.','error');hstAfficher();return;}
+  const row=H.rows.find(x=>x.id===id);if(!row)return;
+  const status=!p?'a_affecter':(!row.quantite_confirmee||row.quantite==null?'a_confirmer':row.prix_unitaire==null?'a_valoriser':'affecte');
+  await hstUpdate(id,{projet_id:p?.id||null,statut:status});
+}
+async function hstPrix(id,value){
+  const row=window._hstStock.rows.find(x=>x.id===id);if(!row)return;
+  const price=hstNum(value),status=!row.projet_id?'a_affecter':(!row.quantite_confirmee||row.quantite==null?'a_confirmer':price==null?'a_valoriser':'affecte');
+  await hstUpdate(id,{prix_unitaire:price,statut:status});
+}
+async function hstQuantite(id,value){
+  const row=window._hstStock.rows.find(x=>x.id===id);if(!row)return;
+  const q=hstNum(value),status=!row.projet_id?'a_affecter':(q==null||!row.quantite_confirmee?'a_confirmer':row.prix_unitaire==null?'a_valoriser':'affecte');
+  await hstUpdate(id,{quantite:q,statut:status});
+}
+async function hstConfirmerQuantite(id,ok){
+  const row=window._hstStock.rows.find(x=>x.id===id);if(!row)return;
+  const status=!row.projet_id?'a_affecter':(!ok||row.quantite==null?'a_confirmer':row.prix_unitaire==null?'a_valoriser':'affecte');
+  await hstUpdate(id,{quantite_confirmee:ok,statut:status});
+}
+</script>
+</body></html>`);
   w.document.close();
 }
 
