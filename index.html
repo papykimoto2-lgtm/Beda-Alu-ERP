@@ -4330,7 +4330,7 @@ function stockValorisationHtml(ms){
 /* MODIFICATION d'un mouvement de stock du chantier : informations (date, motif, référence, chantier) avec historique ;
    quantité d'une SORTIE corrigée par un mouvement d'ajustement compensateur (le registre de stock reste intact). */
 async function stockModifModal(id){
-  const m=(window._stockLignes||[]).find(x=>x.id===id); if(!m) return;
+  const m=(window._stockLignes||[]).concat(window._jmData||[]).find(x=>x.id===id); if(!m) return;
   await chargerChantiersRef(true);
   const sortie=m.type==='sortie', qAbs=Math.abs(+m.quantite||0);
   openModal(`<form id="smForm" class="p-5 grid gap-3" style="min-width:300px;max-width:600px">
@@ -4360,7 +4360,26 @@ async function stockModifModal(id){
       const {error}=await sb.rpc('stock_mouvement',{p_composant_id:m.composant_id,p_type:'ajustement',p_quantite:delta,p_motif:`Correction de sortie (${fmtQte(qAbs)} → ${fmtQte(nq)}) — ${raison}`,p_reference:'COR · '+(m.reference||String(m.id).slice(0,8)),p_prix_unitaire:null,p_depot_id:m.depot_id||null,p_date_mouvement:new Date().toLocaleDateString('sv-SE'),...(nouveauProjet?{p_projet_id:nouveauProjet}:{})});
       if(error){ toast('Correction de quantité refusée : '+error.message,'error'); return; }
     }
-    closeModal(); toast('Mouvement modifié (historique enregistré).'); refreshStockAlertesBadge(); renderSuiviChantier(window._matProjet);
+    closeModal(); toast('Mouvement modifié (historique enregistré).'); refreshStockAlertesBadge(); if(document.getElementById('jmResultats')) jmCharger(); else renderSuiviChantier(window._matProjet);
+  };
+}
+/* RATTACHEMENT EN MASSE (journal des mouvements) : coche des sorties, choisit un chantier, motif obligatoire ; historique par ligne. */
+async function jmRattacherModal(){
+  const ids=[...document.querySelectorAll('.jmSel:checked')].map(x=>x.value);
+  if(!ids.length){ toast('Cochez au moins une sortie.','error'); return; }
+  await chargerChantiersRef(true);
+  const L=(window._jmData||[]).filter(m=>ids.includes(m.id)), tot=L.reduce((t,m)=>t+Math.abs(+m.quantite||0)*(+m.cmup_apres||0),0);
+  openModal(`<form id="jrForm" class="p-5 grid gap-3" style="min-width:300px;max-width:600px"><h3 class="font-bold text-lg">🏗️ Rattacher ${L.length} sortie(s) à un chantier</h3>
+    <div class="text-sm text-gray-500">Valeur imputée au coût de revient : <b>${money(tot)}</b>. Aucun décaissement n'est créé.</div>
+    <div class="grid sm:grid-cols-2 gap-3">${chantierPickerHtml('jr','',{tousClients:true})}</div>
+    <div class="field"><label>Motif (obligatoire)</label>${fieldWrap('📋','<input id="jrRaison" required placeholder="Ex. : rattachement manuel après revue">')}</div>
+    <div class="flex justify-end gap-2"><button type="button" class="btn btn-outline" onclick="closeModal()">Annuler</button><button class="btn btn-primary">Rattacher</button></div></form>`);
+  document.getElementById('jrForm').onsubmit=async e=>{
+    e.preventDefault(); const pj=chantierValeur('jr'); if(!pj){ toast('Choisissez un client et un chantier.','error'); return; }
+    const raison=val('jrRaison'); let ok=0, ko=0;
+    for(const m of L){ if(m.projet_id===pj) continue;
+      const {error}=await sb.rpc('modifier_mouvement_stock',{p_id:m.id,p_date:m.date_mouvement||null,p_motif:m.motif||'',p_reference:m.reference||'',p_projet_id:pj,p_raison:raison}); error?ko++:ok++; }
+    closeModal(); toast(`${ok} sortie(s) rattachée(s)${ko?' — '+ko+' refusée(s)':''}.`,ko?'error':'success'); jmCharger();
   };
 }
 async function stockHistoriqueModal(projetId){
@@ -6176,7 +6195,7 @@ async function renderStockMouvements(el){
     </div>
     <div class="flex flex-wrap justify-end gap-2 mb-3">
       <button class="btn btn-outline" onclick="jmExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="jmImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="jmEnvoyer()">📤 WhatsApp / e-mail</button>
-      <button class="btn btn-primary" onclick="openMouvementModal()">+ Nouveau mouvement</button></div>
+      <button class="btn btn-outline" onclick="jmRattacherModal()">🏗️ Rattacher la sélection à un chantier</button><button class="btn btn-primary" onclick="openMouvementModal()">+ Nouveau mouvement</button></div>
     <div id="jmResultats" class="text-sm text-gray-400">Chargement…</div>`;
   await jmCharger();
 }
@@ -6235,14 +6254,14 @@ function jmAfficher(){
       <div class="card p-3"><div class="text-[11px] text-gray-400 font-semibold uppercase">Variation nette</div><div class="text-xl font-black">${money(r.ve-r.vs)}</div></div></div>
     ${tronque?'<div class="text-xs text-amber-700 mb-2">⚠ 5 000 mouvements affichés au maximum : réduisez la période ou ajoutez un filtre.</div>':''}
     <div class="grid lg:grid-cols-2 gap-3 mb-3">${jmSynthese('Par type',r.parType)}${jmSynthese('Par dépôt',r.parDepot)}</div>
-    <div class="card overflow-x-auto"><table class="text-sm"><thead><tr><th>Date</th><th>Pièce</th><th>Article</th><th>Dépôt</th><th>Type</th><th class="text-right">Entrée</th><th class="text-right">Sortie</th><th class="text-right">P.U.</th><th class="text-right">Valeur</th><th class="text-right">Stock dépôt après</th><th>Motif</th><th>Par</th></tr></thead><tbody>
+    <div class="card overflow-x-auto"><table class="text-sm"><thead><tr><th>Date</th><th>Pièce</th><th>Article</th><th>Dépôt</th><th>Type</th><th class="text-right">Entrée</th><th class="text-right">Sortie</th><th class="text-right">P.U.</th><th class="text-right">Valeur</th><th class="text-right">Stock dépôt après</th><th>Motif</th><th>Par</th><th><span title="Cocher puis « Rattacher la sélection »">🏗️</span></th></tr></thead><tbody>
       ${r.l.slice(0,1500).map(m=>{ const t=STOCK_TYPE_LABELS[m.type]||{icon:'',label:m.type,color:'#6b7280'}, e=+m.quantite>0; return `<tr>
         <td class="text-xs whitespace-nowrap">${jmDate(m)}</td><td class="text-xs whitespace-nowrap">${jmPieceHtml(m.reference)}</td>
         <td>${escapeHtml(m.composants?.nom||'—')}<div class="text-[10px] text-gray-400">${escapeHtml(m.composants?.famille||'')}${m.projet_id?' · 🏗️ '+escapeHtml(chantierLabel(m.projet_id,false)):''}</div></td>
         <td class="text-xs whitespace-nowrap">${escapeHtml(depNomCourt(m.depot_id))}</td><td><span class="pill" style="color:${t.color};border-color:${t.color}">${t.icon} ${t.label}</span></td>
         <td class="text-right text-emerald-700 whitespace-nowrap">${e?'+'+fmtQte(m.quantite)+' '+escapeHtml(m.composants?.unite||''):''}</td><td class="text-right text-red-600 whitespace-nowrap">${e?'':fmtQte(-m.quantite)+' '+escapeHtml(m.composants?.unite||'')}</td>
         <td class="text-right text-xs">${m.pu?money(m.pu):''}</td><td class="text-right">${m.valeur?money(m.valeur):''}</td><td class="text-right text-gray-500">${m.stock_depot_apres!=null?fmtQte(m.stock_depot_apres):'—'}</td>
-        <td class="text-xs">${escapeHtml(m.motif||'')}</td><td class="text-xs">${escapeHtml(jmNomUser(m.created_by))}</td></tr>`; }).join('')||'<tr><td colspan="12" class="text-center text-gray-400 p-6">Aucun mouvement sur ces critères.</td></tr>'}
+        <td class="text-xs">${escapeHtml(m.motif||'')}</td><td class="text-xs">${escapeHtml(jmNomUser(m.created_by))}</td><td class="whitespace-nowrap">${!e&&!m.transfert_id?`<input type="checkbox" class="jmSel" value="${m.id}"> <button type="button" title="Rattacher / modifier ce mouvement" onclick="stockModifModal('${m.id}')">✏️</button>`:''}</td></tr>`; }).join('')||'<tr><td colspan="13" class="text-center text-gray-400 p-6">Aucun mouvement sur ces critères.</td></tr>'}
     </tbody></table>${r.l.length>1500?`<div class="p-2 text-xs text-gray-500">1 500 premières lignes affichées sur ${r.l.length} — l'impression et l'export Excel contiennent tout.</div>`:''}</div>`;
 }
 function jmFiltresTexte(){
