@@ -4162,6 +4162,7 @@ async function matReglerGo(){
   set('bonMontant',R.total);
   set('bonMotif',`Règlement fournisseur ${R.fournisseur} — chantier ${pj?.code||''} ${pj?.libelle||''}${pj?.n_facture?' — facture '+pj.n_facture:''}`.trim());
   set('bonBeneficiaire',R.fournisseur);
+  { const f=(window._bonFrs||[]).filter(x=>(x.nom||'').trim().toLowerCase()===String(R.fournisseur||'').trim().toLowerCase()); if(f.length===1) set('bonFournisseur',f[0].id); }
   const cpt=document.getElementById('bonCompte'); if(cpt&&[...cpt.options].some(o=>o.value==='4011')) cpt.value='4011';   // 4011 Fournisseurs (SYSCOHADA)
   const h=document.createElement('input'); h.type='hidden'; h.id='bonMatIds'; h.value=R.ids.join(',');
   document.getElementById('bonMontant').closest('.grid').appendChild(h);   // lie le bon aux lignes de matériel ; disparaît avec la fenêtre
@@ -13759,6 +13760,7 @@ async function caisseOuvrirBonModal(type){
   const {session,caisse}=window._caisseDetailCache;
   const projetPre=window._bonPrefillProjet||''; window._bonPrefillProjet=null;
   await chargerChantiersRef(true); await comptaChargerReferentiel();
+  if(type==='sortie'){ const {data:fr}=await sb.from('fournisseurs').select('id,code,nom').order('nom'); window._bonFrs=fr||[]; }
   openModal(`
     <h3 class="font-bold text-lg mb-4">${type==='entree'?"+ Bon d'entrée":'− Bon de sortie'}</h3>
     <div class="grid sm:grid-cols-2 gap-3 mb-3">
@@ -13767,17 +13769,20 @@ async function caisseOuvrirBonModal(type){
     </div>
     <div class="field mb-3"><label>Motif</label>${fieldWrap('📝',`<input id="bonMotif" placeholder="ex: Achat quincaillerie chantier X">`)}</div>
     <div class="field mb-3"><label>${type==='entree'?'Provenance':'Bénéficiaire'}</label>${fieldWrap('👤',`<input id="bonBeneficiaire">`)}</div>
+    ${type==='sortie'?`<div class="field mb-3"><label>Fournisseur (compte tiers — règlement d'une dette)</label>${fieldWrap('🏭',`<select id="bonFournisseur" onchange="bonFournisseurChoisi(this)"><option value="">— Aucun —</option>${(window._bonFrs||[]).map(f=>`<option value="${f.id}">${escapeHtml(f.nom)}${f.code?' ('+escapeHtml(f.code)+')':''}</option>`).join('')}</select>`)}</div>`:''}
     <div class="grid sm:grid-cols-2 gap-3 mb-1">${chantierPickerHtml('bon',projetPre||caisse?.projet_id||'',{tousClients:true})}</div>
     <div class="text-xs text-gray-400 mb-3">Rattachez le bon au chantier d'un client pour suivre ses dépenses (fiche du chantier) ; l'écriture de ventilation portera ce chantier.</div>
     <div class="field mb-1"><label>Compte d'imputation SYSCOHADA (comptabilité automatique)</label>${fieldWrap('📗',`<select id="bonCompte"><option value="">— Déterminé par les règles, sinon à ventiler —</option>${compteOptionsHtml('')}</select>`)}</div>
     <div class="text-xs text-gray-400 mb-4">${type==='entree'?'Ex. 4111 client, 4191 avance reçue, 758 produits divers':'Ex. 6042 carburant, 6181 déplacements, 604 fournitures, 622 locations, 4011 règlement fournisseur, 421 avance au personnel'} — l'écriture est générée dès que le bon est enregistré (ou validé par le DG).</div>
     <div class="flex justify-end gap-2"><button class="btn btn-outline" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="caisseSauverBon('${type}','${session.id}')">Enregistrer</button></div>`);
 }
+function bonFournisseurChoisi(sel){ const b=document.getElementById('bonBeneficiaire'); if(!sel.value||!b) return; const f=(window._bonFrs||[]).find(x=>x.id===sel.value); if(f&&!b.value.trim()) b.value=f.nom; }
 async function caisseSauverBon(type,sessionId){
   const date_mouvement=document.getElementById('bonDate').value;
   const montant=+document.getElementById('bonMontant').value||0;
   const motif=document.getElementById('bonMotif').value.trim();
   const beneficiaire=document.getElementById('bonBeneficiaire').value.trim();
+  const fournisseur_id=document.getElementById('bonFournisseur')?.value||null;
   if(!montant||montant<=0){ toast('Montant invalide.','error'); return; }
   if(!motif){ toast('Motif requis.','error'); return; }
   const {caisse}=window._caisseDetailCache;
@@ -13788,7 +13793,7 @@ async function caisseSauverBon(type,sessionId){
   if(bonExigeValidation(montant,false)){
     // Circuit DG : demande soumise à validation — le bon n'entre dans le solde qu'une fois approuvé
     const prevLiee=document.getElementById('bonPrevId')?.value||null;
-    const d=await creerDemandeCaisse({caisse_id:caisse.id,session_id:sessionId,type,montant,date_mouvement,motif,beneficiaire:beneficiaire||null,projet_id:chantierValeur('bon'),...(prevLiee?{prevision_id:prevLiee}:{}),...(compteImputation?{compte_imputation:compteImputation}:{})});
+    const d=await creerDemandeCaisse({caisse_id:caisse.id,session_id:sessionId,type,montant,date_mouvement,motif,beneficiaire:beneficiaire||null,projet_id:chantierValeur('bon'),...(fournisseur_id?{fournisseur_id}:{}),...(prevLiee?{prevision_id:prevLiee}:{}),...(compteImputation?{compte_imputation:compteImputation}:{})});
     if(!d) return;
     const matIds=(document.getElementById('bonMatIds')?.value||'').split(',').filter(Boolean);
     if(matIds.length) await matMarquerRegle(matIds,'Demande '+d.numero,null);   // lignes « en validation » jusqu'à la décision
@@ -13801,7 +13806,7 @@ async function caisseSauverBon(type,sessionId){
   const maxBon=(numsBons||[]).reduce((mx,r)=>{const n=parseInt(String(r.numero).split('-').pop(),10);return Number.isFinite(n)&&n>mx?n:mx;},0);
   const numero=`${type==='entree'?'BE':'BS'}-${String(Math.max(count||0,maxBon)+1).padStart(5,'0')}`;
   const projet_id=chantierValeur('bon');
-  const {data:mvt,error}=await sb.from('caisse_mouvements').insert({session_id:sessionId,caisse_id:caisse.id,numero,date_mouvement,type,montant,motif,beneficiaire:beneficiaire||null,statut:'a_ventiler',created_by:CURRENT_USER.id,...(projet_id?{projet_id}:{})}).select().single();
+  const {data:mvt,error}=await sb.from('caisse_mouvements').insert({session_id:sessionId,caisse_id:caisse.id,numero,date_mouvement,type,montant,motif,beneficiaire:beneficiaire||null,statut:'a_ventiler',created_by:CURRENT_USER.id,...(projet_id?{projet_id}:{}),...(fournisseur_id?{fournisseur_id}:{})}).select().single();
   if(error){ toast(error.message,'error'); return; }
   { const matIds=(document.getElementById('bonMatIds')?.value||'').split(',').filter(Boolean); if(matIds.length) await matMarquerRegle(matIds,'Payé',date_mouvement); }
   { const prevId=document.getElementById('bonPrevId')?.value; if(prevId) await sb.rpc('caisse_prevision_realiser',{p_id:prevId,p_bon_numero:numero}); }   // prévision validée décaissée   // règlement fournisseur direct
@@ -14042,6 +14047,7 @@ async function caisseTiersDeLaLigne(mvt,compte){
   try{
     const type=mvt.type==='entree'?'client':'fournisseur', T=TIERS_T[type];
     if(!(type==='fournisseur'?mvt.type==='sortie':mvt.type==='entree')) return {};
+    if(type==='fournisseur'&&mvt.fournisseur_id) return {tiers_type:'fournisseur',tiers_id:mvt.fournisseur_id};   // choisi sur le bon
     const coll=requireCompteDefaut(T.cle);
     const {data:parCompte}=await sb.from(T.table).select('id').eq('compte_code',compte).limit(2);
     if(parCompte?.length===1) return {tiers_type:type,tiers_id:parCompte[0].id};
