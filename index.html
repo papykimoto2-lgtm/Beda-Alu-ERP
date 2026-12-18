@@ -4589,11 +4589,28 @@ async function renderEtatChantiers(el){
       <button class="btn btn-outline" onclick="ecRegleTypeOuvrir()">⚙️ Règles de type (caisse)</button><button class="btn btn-outline" onclick="validRattOuvrir()">🔗 Valider les rattachements</button><button class="btn btn-outline" onclick="ecExporterCsv()">⬇ Excel (CSV)</button><button class="btn btn-outline" onclick="ecImprimer()">🖨 Imprimer</button><button class="btn btn-outline" onclick="ecEnvoyer()">📤 WhatsApp / e-mail</button>
     </div>
     <div id="ecTypesCaisse" class="mb-4"></div>
+    <div id="ecFournisseurs" class="mb-4"></div>
     <div id="ecResultats" class="text-sm text-gray-400">Chargement…</div>`;
   await ecCharger();
 }
+/* Dettes fournisseurs par chantier (compte tiers 401 × projet) */
+async function ecFournisseursCharger(){
+  const host=document.getElementById('ecFournisseurs'); if(!host) return;
+  if(typeof peutModule==='function'&&!peutModule('Comptabilite','voir')){ host.remove(); return; }
+  const E=window._ec, R=window._chantiersRef;
+  const {data,error}=await sb.rpc('compta_fournisseurs_chantier',{p_projet:E.chantier||null,p_annee:window._compta?.annee||new Date().getFullYear()});
+  if(error){ host.innerHTML=`<div class="card p-3 text-xs text-amber-700">Dettes fournisseurs indisponibles : exécutez sql/compta_fournisseurs_chantier.sql (${escapeHtml(error.message)}).</div>`; return; }
+  if(!data?.length){ host.innerHTML=''; return; }
+  if(!window._frsNomsMap){ const {data:f}=await sb.from('fournisseurs').select('id,nom'); window._frsNomsMap=Object.fromEntries((f||[]).map(x=>[x.id,x.nom])); }
+  const ch=id=>{ const p=(R?.projets||[]).find(x=>x.id===id); return p?((p.code?p.code+' — ':'')+p.libelle):'—'; };
+  const rows=data.slice().sort((a,b)=>b.reste-a.reste), T=rows.reduce((t,r)=>({f:t.f+ +r.facture,r:t.r+ +r.regle,d:t.d+ +r.reste}),{f:0,r:0,d:0});
+  host.innerHTML=`<div class="card p-3"><div class="font-semibold mb-2">🚚 Comptes fournisseurs par chantier <span class="text-xs text-gray-400">(écritures validées ${window._compta?.annee||''})</span></div>
+    <div class="overflow-x-auto"><table><thead><tr><th>Chantier</th><th>Fournisseur</th><th class="text-right">Facturé</th><th class="text-right">Réglé</th><th class="text-right">Reste dû</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td class="text-xs">${escapeHtml(ch(r.projet_id))}</td><td class="text-xs">${escapeHtml(window._frsNomsMap[r.fournisseur_id]||'—')}</td><td class="text-right text-xs">${money(r.facture)}</td><td class="text-right text-xs">${money(r.regle)}</td><td class="text-right text-xs font-semibold ${r.reste>0.5?'text-rose-700':'text-emerald-700'}">${money(r.reste)}</td></tr>`).join('')}
+    <tr style="font-weight:700;background:#f8fafc"><td colspan="2">Total</td><td class="text-right">${money(T.f)}</td><td class="text-right">${money(T.r)}</td><td class="text-right">${money(T.d)}</td></tr></tbody></table></div></div>`;
+}
 async function ecCharger(){
-  const E=window._ec, host=document.getElementById('ecResultats'); if(!host) return;
+  const E=window._ec, host=document.getElementById('ecResultats'); if(!host) return; ecFournisseursCharger();
   host.innerHTML='<div class="text-sm text-gray-400">Chargement…</div>';
   let qc=sb.from('caisse_mouvements').select('id,numero,date_mouvement,type,montant,motif,beneficiaire,projet_id,transfert_id,caisses(nom)').not('projet_id','is',null).order('date_mouvement',{ascending:false}).limit(5000);
   let qs=sb.from('mouvements_stock').select('id,type,quantite,prix_unitaire,cmup_apres,motif,reference,date_mouvement,created_at,projet_id,composant_id,composants(nom,unite,famille)').not('projet_id','is',null).order('date_mouvement',{ascending:false}).limit(5000);
