@@ -40,7 +40,12 @@ export default async function handler(req, res) {
     const corps = ['GET', 'HEAD'].includes(req.method) ? Buffer.alloc(0) : await brut(req);
 
     if (chemin.startsWith('/rest/v1/')) {
-      const r = await relayer(req, corps, chemin.slice('/rest/v1/'.length), url.search);
+      const reste = chemin.slice('/rest/v1/'.length);
+      // Paramètres ajoutés par la plateforme (rewrite Vercel : path=<reste>, jetons _vercel_*) : jamais transmis à PostgREST
+      for (const k of [...url.searchParams.keys()]) {
+        if (k.startsWith('_vercel') || (k === 'path' && [reste, reste.split('/')[0]].includes(url.searchParams.get(k)))) url.searchParams.delete(k);
+      }
+      const r = await relayer(req, corps, reste, url.searchParams.toString() ? '?' + url.searchParams.toString() : '');
       return envoyer(r.status, r.body, r.headers);
     }
     if (chemin.startsWith('/functions/v1/')) {
