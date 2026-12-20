@@ -11491,7 +11491,7 @@ async function renderParametres(el){
       <button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="portail" onclick="switchParamTab('portail')">🌐 Portail client</button>
       <button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="compta" onclick="switchParamTab('compta')">📗 Comptabilité</button>
       ${peutModule('Utilisateurs','voir')?`<button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="utilisateurs" onclick="switchParamTab('utilisateurs')">👤 Utilisateurs</button>`:''}
-      <button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="supabase" onclick="switchParamTab('supabase')">☁️ Supabase</button>
+      <button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="supabase" onclick="switchParamTab('supabase')">☁️ Base de données</button>
       <button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="synchro" onclick="switchParamTab('synchro')">🔄 Synchro</button>
       <button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="import" onclick="switchParamTab('import')">⬆ Import</button>
       <button class="param-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold" data-paramtab="sauvegarde" onclick="switchParamTab('sauvegarde')">💾 Sauvegarde</button>
@@ -11630,9 +11630,9 @@ async function renderParametres(el){
 
     <div id="paramTab-supabase" class="param-tab hidden">
       <div class="page-card max-w-2xl">
-        <h2>☁️ Connexion Supabase</h2>
+        <h2>☁️ Connexion base de données</h2>
         <div class="divider"></div>
-        <p class="text-xs text-gray-500 mb-4">Supabase est la base de référence (cloud) ; chaque poste en garde une copie locale pour travailler hors ligne (onglet 🔄 Synchro). Ces informations sont en lecture seule pour éviter de casser la connexion en cours.</p>
+        <p class="text-xs text-gray-500 mb-4">La base cloud (Supabase ou Neon selon l'installation) est la base de référence ; chaque poste en garde une copie locale pour travailler hors ligne (onglet 🔄 Synchro). Ces informations sont en lecture seule pour éviter de casser la connexion en cours.</p>
         <div class="field mb-3"><label>URL du projet</label>${fieldWrap('🔗',`<input value="${escapeHtml(window.SB_CFG.SUPABASE_URL)}" readonly>`)}</div>
         <div class="field mb-4"><label>Clé publique (anon)</label>${fieldWrap('🔑',`<input value="${escapeHtml(window.SB_CFG.SUPABASE_ANON_KEY.slice(0,16))}...${escapeHtml(window.SB_CFG.SUPABASE_ANON_KEY.slice(-8))}" readonly>`)}</div>
         <button class="btn btn-primary" onclick="testerConnexionSupabase()">🔌 Tester la connexion</button>
