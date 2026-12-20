@@ -58,13 +58,14 @@ export async function deconnecter(userId, sessionId, scope = 'global') {
   else await q('delete from auth.sessions where user_id=$1', [userId]);
 }
 
-export async function creerUtilisateur({ email, password, emailConfirm = true, meta = {} }) {
+// appMeta : raw_app_meta_data (non modifiable par l'utilisateur) — porte tenant_id (voir sql/multitenant)
+export async function creerUtilisateur({ email, password, emailConfirm = true, meta = {}, appMeta = {} }) {
   email = String(email || '').trim().toLowerCase();
   if (await one('select 1 from auth.users where lower(email)=$1', [email])) throw new AuthError(422, 'email_exists', 'User already registered');
   return one(
-    `insert into auth.users(email, encrypted_password, email_confirmed_at, raw_user_meta_data)
-     values ($1, extensions.crypt($2, extensions.gen_salt('bf')), ${emailConfirm ? 'now()' : 'null'}, $3::jsonb) returning *`,
-    [email, password, JSON.stringify(meta)]);
+    `insert into auth.users(email, encrypted_password, email_confirmed_at, raw_user_meta_data, raw_app_meta_data)
+     values ($1, extensions.crypt($2, extensions.gen_salt('bf')), ${emailConfirm ? 'now()' : 'null'}, $3::jsonb, '{"provider":"email","providers":["email"]}'::jsonb || $4::jsonb) returning *`,
+    [email, password, JSON.stringify(meta), JSON.stringify(appMeta)]);
 }
 
 export async function majUtilisateur(id, { email, password, meta, banni }) {
