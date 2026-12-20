@@ -1,0 +1,11 @@
+{
+  "rewrites": [
+    { "source": "/auth/v1/:path*", "destination": "/api/index" },
+    { "source": "/rest/v1/:path*", "destination": "/api/index" },
+    { "source": "/functions/v1/:path*", "destination": "/api/index" },
+    { "source": "/realtime/v1/:path*", "destination": "/api/index" },
+    { "source": "/.well-known/jwks.json", "destination": "/api/index" },
+    { "source": "/health", "destination": "/api/index" }
+  ],
+  "functions": { "api/index.js": { "maxDuration": 30 } }
+}
