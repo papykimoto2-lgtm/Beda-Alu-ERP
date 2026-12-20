@@ -10,7 +10,11 @@ navigateur (supabase-js) ──► passerelle Vercel ──► Neon Postgres (au
                               └ /.well-known/jwks.json
 ```
 
-## Base (déjà appliqué pour SAROUMI)
+## Ordre obligatoire
+1. Créer le projet Neon, **provisionner la Data API en premier** (`auth_provider=external`, `skip_auth_schema=true`, `jwt_role_claim_key=$.role`, `db_schemas=["public"]`) : Neon crée alors `authenticator`/`authenticated`. Un projet où ces rôles existent déjà est refusé.
+2. Appliquer la base ci-dessous.
+
+## Base
 1. `00_compat_supabase.sql` : schémas `auth`/`extensions`, rôles `anon`/`authenticated`/`service_role`, `auth.uid()/role()/jwt()`, `auth.users|sessions|refresh_tokens`.
 2. `../sql/00_installation_complete.sql`
 3. `01_commandes_chantier.sql`, `01b_chantier_materiel.sql` : tables héritées absentes de l'installateur (utilisées par l'app et les migrations).

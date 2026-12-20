@@ -15,6 +15,10 @@ end $$;
 do $$ begin
   begin execute 'grant anon, authenticated, service_role to current_user'; exception when others then null; end;
 end $$;
+-- Data API Neon : le rôle de connexion doit pouvoir basculer vers anon (créé ci-dessus).
+do $$ begin
+  if exists (select 1 from pg_roles where rolname='authenticator') then execute 'grant anon to authenticator'; end if;
+end $$;
 grant usage on schema extensions to anon, authenticated, service_role;
 grant usage on schema auth to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
