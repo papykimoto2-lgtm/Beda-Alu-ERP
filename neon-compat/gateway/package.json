@@ -1,0 +1,12 @@
+{
+  "name": "aluexpert-neon-gateway",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Passerelle Supabase-compatible (auth/v1, rest/v1, functions/v1) pour AluExpert sur Neon",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0",
+    "jose": "^5.9.6"
+  }
+}

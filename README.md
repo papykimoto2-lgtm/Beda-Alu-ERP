@@ -18,6 +18,14 @@ Le logiciel n'est lié à aucune entreprise : le nom, le logo, les coordonnées 
    Dans Supabase → Authentication → Sign In / Providers, **désactiver « Allow new users to sign up »** une fois le premier administrateur créé : les comptes sont ensuite créés uniquement par l'administrateur.
 5. Publier le dossier (Vercel / Netlify / GitHub Pages), ouvrir l'application, « Première installation ? Créer le compte administrateur » (bouton visible seulement tant qu'aucun compte n'existe ; le premier compte devient administrateur), puis renseigner **Paramètres → Entreprise** : raison sociale, logo, RCCM / NCC, TVA, conditions des devis et factures.
 
+### Plusieurs clients, un seul dépôt : `config.js` généré au déploiement
+Un projet Vercel par client, relié à ce dépôt. Variables d'environnement du projet :
+- `SUPABASE_URL` : URL de l'API du client (Supabase ou passerelle Neon, voir `neon-compat/`).
+- `SUPABASE_ANON_KEY` : clé publique « anon » (une clé `service_role` est refusée).
+- `CONFIG_STRICT=1` : **obligatoire pour tout nouveau client** ; le build échoue si une variable manque, au lieu de retomber sur la base de Beda Alu.
+
+`vercel.json` lance `scripts/build-config.mjs` qui écrit `config.js`. Sans variable ni `CONFIG_STRICT`, le `config.js` versionné (Beda Alu) est conservé.
+
 Les autres scripts de `sql/` servent uniquement à mettre à jour une installation existante, étape par étape.
 
 ## Installation actuelle
