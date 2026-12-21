@@ -8,6 +8,12 @@ Une base, plusieurs entreprises. Isolation par `tenant_id` + RLS.
 - Sauvegarde obligatoire avant. Bases SAROUMI / Beda : **non migrées**.
 - Tests : `scripts/test-multitenant.sh` (ROLLBACK). Base de test : `scripts/build-multitenant-db.sh`. CI : `.github/workflows/multitenant.yml`.
 
+## Neon
+- Appliqué sur SAROUMI le 21/12/2026 (sauvegarde : branche `backup-avant-multitenant-2026-12-21`). Audit 0 erreur, tests passés.
+- `neondb_owner` n'a pas l'option ADMIN sur `authenticated` : `mt_def` n'en est pas membre, ses droits sont donnés explicitement (tables, séquences, fonctions).
+- Tests : le lanceur doit retirer les lignes `\` (`\set`, `\echo`) si `psql` n'est pas utilisé. Le test accorde `SET` sur anon/authenticated/service_role dans sa transaction (annulée).
+- Tests rejouables sur une base déjà exploitée : tenant A neuf créé si le tenant initial a déjà un admin.
+
 ## Conception
 - `tenants` (nom, slug, plan, actif, expire_le). Tenant suspendu/expiré → `current_tenant_id()` NULL → aucun accès.
 - Chaque table : `tenant_id` NOT NULL (défaut = tenant de l'appelant), FK, index, politique RESTRICTIVE `mt_isolation` en plus des politiques existantes.
