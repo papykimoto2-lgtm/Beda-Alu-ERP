@@ -4179,11 +4179,22 @@ function matDetailFrs(fournisseur){
   openModal(`<div class="p-5 grid gap-3" style="min-width:320px;max-width:760px"><h3 class="font-bold">📋 Règlement — ${escapeHtml(fournisseur)}</h3>
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"><div class="border rounded-lg p-2">Total lignes<br><b class="text-sm">${money(tot)}</b></div><div class="border rounded-lg p-2">Payé (lignes)<br><b class="text-sm text-emerald-600">${money(paye)}</b></div><div class="border rounded-lg p-2">Reste<br><b class="text-sm ${tot-paye>0?'text-red-600':''}">${money(tot-paye)}</b></div><div class="border rounded-lg p-2">Sorties de caisse citées<br><b class="text-sm">${money(caisse)}</b></div></div>
     <div class="text-xs font-semibold">Sorties de caisse citant ce fournisseur (${mv.length})</div>
-    <table class="text-xs"><thead><tr><th>Date</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th></tr></thead><tbody>${mv.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.numero||'')}</td><td>${escapeHtml(m.motif||'')}</td><td class="text-right">${money(m.montant)}</td></tr>`).join('')||'<tr><td colspan="4" class="text-gray-400">Aucune sortie de caisse ne cite ce fournisseur (règlement par chèque, virement, ou non rattaché).</td></tr>'}</tbody></table>
+    <table class="text-xs"><thead><tr><th>Date</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th><th>Compta tiers</th></tr></thead><tbody>${mv.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.numero||'')}</td><td>${escapeHtml(m.motif||'')}</td><td class="text-right">${money(m.montant)}</td><td>${frsComptaBadge(m)}</td></tr>`).join('')||'<tr><td colspan="5" class="text-gray-400">Aucune sortie de caisse ne cite ce fournisseur (règlement par chèque, virement, ou non rattaché).</td></tr>'}</tbody></table>
+    ${frsComptaResume(mv)}
     <div class="text-xs font-semibold">Lignes et règlement</div>
     <table class="text-xs"><thead><tr><th>Désignation</th><th class="text-right">Montant</th><th>Statut</th><th>Date</th><th>Sortie(s) de caisse</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${escapeHtml(r.m.designation||'')}</td><td class="text-right">${money(r.m.montant)}</td><td>${escapeHtml(r.m.statut_paiement||'—')}</td><td>${r.m.date_paiement?fmtDate(r.m.date_paiement):'—'}</td><td>${r.parts.map(x=>`<span class="pill" style="color:#059669;border-color:#059669">${escapeHtml(x)}</span>`).join(' ')||'<span class="text-gray-400">—</span>'}${r.parts.length&&r.manque>0?` <span class="text-amber-700">+ ${money(r.manque)} hors caisse</span>`:''}</td></tr>`).join('')}</tbody></table>
     <div class="text-xs ${Math.abs(ecart)>0?'text-amber-700':'text-emerald-700'}">${ecart===0?'Caisse = lignes payées.':ecart>0?`Sorties de caisse supérieures aux lignes payées de ${money(ecart)} (surplus, avance ou ligne non saisie).`:`Lignes payées supérieures aux sorties de caisse de ${money(-ecart)} (chèque, virement ou autre règlement).`}</div>
     <div class="flex justify-end"><button class="btn btn-outline" onclick="closeModal()">Fermer</button></div></div>`);
+}
+/* Comptabilité tiers d'une sortie de caisse : seul un bon ventilé (écriture 4011/401) alimente le compte du fournisseur */
+function frsComptaBadge(m){
+  if(m.statut==='ventile') return `<span class="text-emerald-700" title="Écriture ${escapeHtml(String(m.compte_ventile||''))} générée">✔ Comptabilisé${m.compte_ventile?' ('+escapeHtml(String(m.compte_ventile))+')':''}</span>`;
+  return '<span class="text-amber-700" title="Le compte du fournisseur ne bouge qu\'après ventilation du bon">⚠ À ventiler</span>';
+}
+function frsComptaResume(mv){
+  const non=mv.filter(m=>m.statut!=='ventile'); if(!mv.length) return '';
+  const sNon=non.reduce((t,m)=>t+(+m.montant||0),0);
+  return non.length?`<div class="text-xs text-amber-700">⚠ ${non.length} sortie(s) non comptabilisée(s) : ${money(sNon)} absents du compte tiers du fournisseur (Comptabilité → Comptes tiers) tant que les bons ne sont pas ventilés.</div>`:'<div class="text-xs text-emerald-700">✔ Toutes ces sorties sont comptabilisées dans le compte tiers.</div>';
 }
 /* Rapprochement fournisseur ↔ caisse : les sorties de caisse du chantier citant le fournisseur dans leur motif soldent ses lignes impayées (dans l'ordre) */
 const frsCle=n=>String(n||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z]/g,'').slice(0,6);
@@ -4208,7 +4219,8 @@ function matRapprocherCaisse(projetId,fournisseur){
   window._matRapp={projetId,ids:aPayer.map(m=>m.id),date:dateP,items:detail.filter(d=>d.ok).map(d=>({id:d.m.id,date:d.date||dateP}))};
   openModal(`<div class="p-5 grid gap-3" style="min-width:320px;max-width:680px"><h3 class="font-bold">🔗 Rapprocher ${escapeHtml(fournisseur)} avec la caisse</h3>
     <div class="text-xs font-semibold">Sorties de caisse citant ce fournisseur</div>
-    <table class="text-xs"><thead><tr><th>Date</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th></tr></thead><tbody>${mv.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.numero||'')}</td><td>${escapeHtml(m.motif||'')}</td><td class="text-right">${money(m.montant)}</td></tr>`).join('')||'<tr><td colspan="4" class="text-gray-400">Aucune sortie de caisse de ce chantier ne cite ce fournisseur.</td></tr>'}</tbody></table>
+    <table class="text-xs"><thead><tr><th>Date</th><th>N°</th><th>Motif</th><th class="text-right">Montant</th><th>Compta tiers</th></tr></thead><tbody>${mv.map(m=>`<tr><td>${fmtDate(m.date_mouvement)}</td><td>${escapeHtml(m.numero||'')}</td><td>${escapeHtml(m.motif||'')}</td><td class="text-right">${money(m.montant)}</td><td>${frsComptaBadge(m)}</td></tr>`).join('')||'<tr><td colspan="5" class="text-gray-400">Aucune sortie de caisse de ce chantier ne cite ce fournisseur.</td></tr>'}</tbody></table>
+    ${frsComptaResume(mv)}
     <div class="text-sm">Total sorties : <b>${money(caisse)}</b> · déjà utilisé par les lignes déjà payées : <b>${money(deja)}</b> · disponible : <b>${money(Math.max(0,caisse-deja))}</b></div>
     <div class="text-xs font-semibold">Quelle sortie couvre quelle ligne (dans l'ordre des lignes)</div>
     <table class="text-xs"><thead><tr><th>Ligne</th><th class="text-right">Montant</th><th>Couverte par</th></tr></thead><tbody>${detail.map(d=>`<tr><td>${escapeHtml(d.m.designation||'')}</td><td class="text-right">${money(d.m.montant)}</td><td>${d.ok?d.parts.map(p=>`<span class="pill" style="color:#059669;border-color:#059669">${escapeHtml(p.num)} · ${fmtDate(p.date)} · ${money(p.t)}</span>`).join(' '):'<span class="text-amber-700">non couverte</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="text-gray-400">Aucune ligne impayée.</td></tr>'}</tbody></table>
