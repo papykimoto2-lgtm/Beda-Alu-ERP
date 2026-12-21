@@ -7,6 +7,14 @@
 \set ON_ERROR_STOP 1
 begin;
 
+-- Neon : le propriétaire n'a pas SET sur anon/service_role. Octroi limité à cette transaction (ROLLBACK final).
+do $$ declare r text; begin
+  foreach r in array array['anon','authenticated','service_role'] loop
+    begin execute format('grant %I to %I with set true', r, current_user);
+    exception when others then null; end;
+  end loop;
+end $$;
+
 create or replace function pg_temp.ok(p_cond boolean, p_msg text) returns void language plpgsql as $$
 begin
   if p_cond is not true then raise exception 'ÉCHEC : %', p_msg; end if;
@@ -51,8 +59,12 @@ end $$;
 -- ---------------------------------------------------------------------------
 create temp table ctx (cle text primary key, val uuid);
 do $$
-declare ta uuid := public.mt_tenant_initial(); tb uuid; ua uuid; ub uuid; ub2 uuid;
+declare ta uuid := public.mt_tenant_initial(); tb uuid; ua uuid; ub uuid; ub2 uuid; a_avait_admin boolean;
 begin
+  -- Base déjà exploitée (ex. SAROUMI) : le tenant A peut avoir déjà son administrateur
+  select exists (select 1 from profiles p join roles r on r.id = p.role_id where p.tenant_id = ta and r.code = 'admin' and p.actif) into a_avait_admin;
+  -- Tenant initial déjà exploité : les tests utilisent un tenant A neuf (le tenant initial reste intact)
+  if a_avait_admin then ta := public.mt_creer_tenant('Entreprise A', 'entreprise-a-test'); a_avait_admin := false; end if;
   tb := public.mt_creer_tenant('Entreprise B', 'entreprise-b-test');
   insert into ctx values ('ta', ta), ('tb', tb);
 
@@ -63,7 +75,7 @@ begin
   update public.profiles set must_change = false where id in (ua, ub, ub2);
 
   -- Un administrateur PAR tenant (le premier compte de chaque tenant)
-  perform pg_temp.ok((select r.code from profiles p join roles r on r.id = p.role_id where p.id = ua) = 'admin', 'premier compte du tenant A = admin');
+  perform pg_temp.ok((select r.code from profiles p join roles r on r.id = p.role_id where p.id = ua) = case when a_avait_admin then 'sans_role' else 'admin' end, 'premier compte du tenant A = admin (ou sans_role si A a déjà un admin)');
   perform pg_temp.ok((select r.code from profiles p join roles r on r.id = p.role_id where p.id = ub) = 'admin', 'premier compte du tenant B = admin (même si A a déjà un admin)');
   perform pg_temp.ok((select r.code from profiles p join roles r on r.id = p.role_id where p.id = ub2) = 'sans_role', 'second compte de B = sans_role');
   perform pg_temp.ok((select tenant_id from profiles where id = ub) = tb, 'profil B rattaché au tenant B');
@@ -186,7 +198,7 @@ begin
   exception when foreign_key_violation then raise notice 'ok   : FK composite empêche le lien vers le compte d''un autre tenant'; end;
   update clients set compte_code = '4119999' where tenant_id = ta and code = 'CLI-T1';
   perform pg_temp.ok(true, 'FK composite : lien vers un compte du même tenant accepté');
-  perform pg_temp.ok((select count(*) from compta_comptes where code = '4111') = 2, 'plan comptable cloné : compte 4111 présent dans A et B');
+  perform pg_temp.ok((select count(*) from compta_comptes where code = '4111' and tenant_id in (select val from ctx where cle in ('ta','tb'))) = 2, 'plan comptable cloné : compte 4111 présent dans A et B');
 end $$;
 
 -- ---------------------------------------------------------------------------

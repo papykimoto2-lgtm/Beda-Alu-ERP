@@ -45,7 +45,13 @@ do $$ begin
     create role mt_def nologin nobypassrls;
   end if;
 end $$;
-grant authenticated to mt_def;
+-- Neon : le propriétaire n'a pas l'option ADMIN sur authenticated (rôle créé par la plateforme) → meilleur effort.
+-- mt_def garde ses propres droits (grants ci-dessous) et sa politique mt_def_acces.
+do $$ begin
+  begin execute 'grant authenticated to mt_def'; exception when insufficient_privilege then
+    raise notice 'grant authenticated to mt_def refusé (droits insuffisants) : poursuite sans appartenance';
+  end;
+end $$;
 grant usage on schema public to mt_def;
 grant usage on schema auth to mt_def;
 grant usage on schema extensions to mt_def;
@@ -360,6 +366,11 @@ create or replace function public.mt_confier_fonctions() returns integer
 language plpgsql as $$
 declare f record; n integer := 0;
 begin
+  -- mt_def peut ne pas être membre de authenticated (Neon) : exécution explicite des fonctions appelées par les fonctions confiées.
+  -- Inoffensif : mt_def est NOLOGIN, seules les fonctions qui lui appartiennent s'exécutent sous ce rôle.
+  execute 'grant execute on all functions in schema public to mt_def';
+  execute 'grant execute on all functions in schema auth to mt_def';
+  execute 'grant execute on all functions in schema extensions to mt_def';
   execute 'grant create on schema public to mt_def';
   for f in
     select p.oid::regprocedure as sig
