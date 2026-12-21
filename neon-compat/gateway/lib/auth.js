@@ -26,7 +26,14 @@ export async function creerSession(user, sessionId = null) {
   return { access_token: access, token_type: 'bearer', expires_in: ttl, expires_at: Math.floor(Date.now() / 1000) + ttl, refresh_token: refresh, user: publicUser(user) };
 }
 
+// Démo à durée limitée : DEMO_EXPIRES_AT (ISO 8601). Passé cette date, plus de connexion ni de refresh.
+const verifierDemo = () => {
+  const d = process.env.DEMO_EXPIRES_AT;
+  if (d && Date.now() > Date.parse(d)) throw new AuthError(403, 'demo_expired', 'La période de démonstration est terminée. Contactez Sanix Africa.');
+};
+
 export async function connexionMotDePasse(email, password) {
+  verifierDemo();
   const u = await one(
     `select * from auth.users where lower(email)=lower($1) and encrypted_password = extensions.crypt($2, encrypted_password)`,
     [String(email || '').trim(), String(password || '')]);
@@ -38,6 +45,7 @@ export async function connexionMotDePasse(email, password) {
 }
 
 export async function rafraichir(refreshToken) {
+  verifierDemo();
   const r = await one(
     `select t.user_id, t.session_id, t.revoked, t.created_at from auth.refresh_tokens t where t.token=$1`, [String(refreshToken || '')]);
   if (!r || r.revoked || Date.now() - new Date(r.created_at).getTime() > 30 * 86400e3)

@@ -21,7 +21,7 @@ navigateur (supabase-js) ──► passerelle Vercel ──► Neon Postgres (au
 4. Migrations postérieures de `../sql/` (voir historique git), `run-sql.mjs` pour les appliquer (`DATABASE_URL=… node run-sql.mjs f.sql`, `KEEP_GOING=1` pour continuer après erreur).
 
 ## Passerelle (`gateway/`)
-Variables Vercel : `DATABASE_URL` (secret), `JWT_PRIVATE_KEY` (secret), `ANON_KEY`, `DATA_API_URL`, `ALLOWED_ORIGINS`, `SESSION_HOURS`.
+Variables Vercel : `DATABASE_URL` (secret), `JWT_PRIVATE_KEY` (secret), `ANON_KEY`, `DATA_API_URL`, `ALLOWED_ORIGINS`, `SESSION_HOURS`, `DEMO_EXPIRES_AT` (optionnel, ISO 8601 : démo à durée limitée, connexion et refresh refusés ensuite).
 - `node scripts/gen-keys.mjs` → clé privée + `ANON_KEY`.
 - Déployer `neon-compat/gateway` (root directory) sur Vercel.
 - Neon : `provision_neon_data_api` (`auth_provider=external`, `jwks_url=<passerelle>/.well-known/jwks.json`, `jwt_role_claim_key=$.role`, `skip_auth_schema=true`, schéma exposé `public`).
