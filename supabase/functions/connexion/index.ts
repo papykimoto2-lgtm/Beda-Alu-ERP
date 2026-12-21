@@ -4,17 +4,26 @@
 // et renvoie la session Supabase à l'application. Appelable sans être connecté (verify_jwt = false).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
+// Origines autorisées : variable ALLOWED_ORIGINS (liste séparée par des virgules). Vide = refus des appels navigateur.
+const ORIGINES = (Deno.env.get("ALLOWED_ORIGINS") || "").split(",").map((o) => o.trim()).filter(Boolean);
+const CORS: Record<string, string> = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
+};
+const avecCors = (req: Request, res: Response) => {
+  const o = req.headers.get("origin") || "";
+  if (ORIGINES.includes(o)) res.headers.set("Access-Control-Allow-Origin", o);
+  return res;
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const MAX_ECHECS = 5;
 const MSG_GENERIQUE = "Identifiant ou mot de passe incorrect.";
 
-Deno.serve(async (req) => {
+Deno.serve(async (req) => avecCors(req, await gerer(req)));
+
+async function gerer(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: false, message: "Méthode non autorisée" }, 405);
 
@@ -81,4 +90,4 @@ Deno.serve(async (req) => {
     must_change: !!p?.must_change,
     session: { access_token: data.session.access_token, refresh_token: data.session.refresh_token },
   });
-});
+}

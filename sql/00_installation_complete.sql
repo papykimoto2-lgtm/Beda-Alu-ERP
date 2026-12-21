@@ -1295,7 +1295,7 @@ alter table public.ventes_comptoir_lignes enable row level security;
 
 create policy affect_caisse_gestion on public.caisse_affectations as permissive for all to public using (est_gestionnaire_caisse()) with check (est_gestionnaire_caisse());
 create policy affect_caisse_lecture on public.caisse_affectations as permissive for select to public using ((auth.role() = 'authenticated'::text));
-create policy authenticated_all_caisse_mouvements on public.caisse_mouvements as permissive for all to public using ((auth.role() = 'authenticated'::text)) with check ((auth.role() = 'authenticated'::text));
+-- (authenticated_all_caisse_mouvements retirée : remplacée par mvt_* en section 25)
 create policy mouvements_saisie_affectes on public.caisse_mouvements as restrictive for insert to public with check ((peut_utiliser_caisse(caisse_id) OR ((transfert_id IS NOT NULL) AND (type = 'entree'::text))));
 create policy audit_caisse_insert on public.caisse_mouvements_audit as permissive for insert to authenticated with check (true);
 create policy audit_caisse_select on public.caisse_mouvements_audit as permissive for select to authenticated using (true);
@@ -4852,3 +4852,16 @@ grant execute on function public.portail_lookup(text,text) to anon, authenticate
 -- Portail client — URL du site public (pour l'envoi du code d'accès aux clients)
 -- ============================================================================
 alter table public.parametres add column if not exists portail_url text;
+
+-- ===========================================================================
+-- 25. Durcissement RLS caisse_mouvements (copie de sql/validation_durcissement.sql, section 2)
+--     Suppression réservée aux gestionnaires / validateurs ; INSERT régi par « mouvements_saisie_affectes ».
+-- ===========================================================================
+drop policy if exists "authenticated_all_caisse_mouvements" on public.caisse_mouvements;
+drop policy if exists "mvt_lecture" on public.caisse_mouvements;
+create policy "mvt_lecture" on public.caisse_mouvements for select to authenticated using (true);
+drop policy if exists "mvt_modification" on public.caisse_mouvements;
+create policy "mvt_modification" on public.caisse_mouvements for update to authenticated using (true) with check (true);
+drop policy if exists "mvt_suppression" on public.caisse_mouvements;
+create policy "mvt_suppression" on public.caisse_mouvements for delete to authenticated
+  using (public.est_gestionnaire_caisse() or public.peut_valider_caisse(montant));
