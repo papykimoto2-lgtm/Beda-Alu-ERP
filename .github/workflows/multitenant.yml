@@ -1,0 +1,24 @@
+name: multitenant-isolation
+on:
+  pull_request:
+    paths: ['sql/**', 'neon-compat/**', 'scripts/*multitenant*', '.github/workflows/multitenant.yml']
+permissions: { contents: read }
+jobs:
+  isolation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: ci, POSTGRES_DB: erp }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/erp
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/build-multitenant-db.sh
+      - run: scripts/test-multitenant.sh
+      - name: Idempotence
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f sql/multitenant/01_multitenant.sql >/dev/null
+      - run: scripts/test-multitenant.sh
