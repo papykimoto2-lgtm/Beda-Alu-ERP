@@ -1,0 +1,42 @@
+name: Beda Alu — Supabase to Neon export
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_destination:
+        description: "Type IMPORT_TO_EMPTY_NEON to confirm the Neon public schema may receive the initial import"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  export-and-restore:
+    if: ${{ inputs.confirm_destination == 'IMPORT_TO_EMPTY_NEON' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required secrets
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          test -n "$SUPABASE_DB_URL" || { echo "Missing SUPABASE_DB_URL repository secret"; exit 1; }
+          test -n "$NEON_DATABASE_URL" || { echo "Missing NEON_DATABASE_URL repository secret"; exit 1; }
+
+      - name: Run PostgreSQL 17 export and restore
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          docker run --rm \
+            -e SUPABASE_DB_URL \
+            -e NEON_DATABASE_URL \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            postgres:17 \
+            bash scripts/transfer-supabase-to-neon.sh
